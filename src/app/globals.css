@@ -189,6 +189,14 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* Bangla text: dish names and guest screens in বাংলা */
+.font-bangla {
+  font-family: var(--font-bangla), "Noto Sans Bengali", sans-serif;
+}
+:lang(bn) {
+  font-family: var(--font-bangla), "Noto Sans Bengali", sans-serif;
+}
+
 /* Cream page with a faint paper grain */
 .bg-cafe-mesh {
   background-color: #f7efe1;

@@ -1,28 +1,21 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
-import {
-  AlertTriangle,
-  ArrowRight,
-  ChevronRight,
-  Clock,
-  KeyRound,
-  Receipt,
-  RefreshCw,
-  ShoppingBag,
-  X,
-} from "lucide-react";
+import { ChevronRight, Languages, RefreshCw } from "lucide-react";
 import { Wordmark } from "@/components/brand/Brand";
 import { CustomerPortalClient, type MenuPreview } from "@/components/home/CustomerPortalClient";
 import { OrderProgress, orderStatusLine } from "@/components/customer/OrderProgress";
-import { getOrCreateDeviceHash, useCartStore } from "@/store/useCartStore";
+import { useCartStore } from "@/store/useCartStore";
 import { useTableHeartbeat } from "@/lib/useTableHeartbeat";
 import { sfx } from "@/lib/sound";
+import { isOpenStatus } from "@/lib/orderStatus";
+import { useLangToggle, useT } from "@/lib/i18n";
 import { GuestDetails, readSavedGuest, type GuestProfile } from "@/components/customer/GuestDetails";
-import { BasketButton, BasketList, BasketTotal } from "@/components/customer/Basket";
+import { BasketButton } from "@/components/customer/Basket";
+import { CheckoutSheet, type CartEstimate } from "@/components/customer/CheckoutSheet";
+import { MyOrdersSheet, type GuestOrder } from "@/components/customer/MyOrdersSheet";
 
 interface LiveMenuItem extends MenuPreview {
   station: string;
@@ -49,24 +42,13 @@ interface RestaurantInfo {
   tagline: string;
 }
 
-interface GuestOrder {
-  id: string;
-  orderNumber: number;
-  status: string;
-  totalAmount: number;
-  itemCount: number;
-  createdAt: string;
-}
-
-interface CartEstimate {
-  minMinutes: number;
-  maxMinutes: number;
-  totalAmount: number;
-}
-
-const ACTIVE = ["PENDING", "CONFIRMED", "PREPARING", "READY"];
-
 type Phase = "loading" | "details" | "ready" | "ended";
+
+function newRequestId(): string {
+  return typeof crypto !== "undefined" && "randomUUID" in crypto
+    ? crypto.randomUUID()
+    : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+}
 
 /**
  * What a guest sees after scanning a table QR:
@@ -77,6 +59,8 @@ type Phase = "loading" | "details" | "ready" | "ended";
  */
 export function TableExperienceClient({ qrSlug }: { qrSlug: string }) {
   const router = useRouter();
+  const t = useT();
+  const langToggle = useLangToggle();
   const { items: cart, notes, soundEnabled, setQrSlug, addItem, decrementItem, clearCart, setNotes } =
     useCartStore();
 
@@ -95,8 +79,14 @@ export function TableExperienceClient({ qrSlug }: { qrSlug: string }) {
   const [otpError, setOtpError] = useState<string | null>(null);
   const [orderError, setOrderError] = useState<string | null>(null);
   const [placing, setPlacing] = useState(false);
+  // One id per checkout: a retry after a dropped connection can't make a second order
+  const requestIdRef = useRef<string | null>(null);
 
   useEffect(() => setQrSlug(qrSlug), [qrSlug, setQrSlug]);
+  // A changed basket is a new checkout
+  useEffect(() => {
+    requestIdRef.current = null;
+  }, [cart]);
 
   const fetchMenu = useCallback(async () => {
     try {
@@ -128,27 +118,30 @@ export function TableExperienceClient({ qrSlug }: { qrSlug: string }) {
 
   const openTable = useCallback(
     async (profile?: GuestProfile): Promise<{ ok: boolean; error?: string; field?: string }> => {
-      const res = await fetch("/api/sessions/init", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ qrSlug, deviceHash: getOrCreateDeviceHash(), ...profile }),
-      });
+      const init = (body: object) =>
+        fetch("/api/sessions/init", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ qrSlug, ...body }),
+        });
+      let res: Response;
+      try {
+        res = await init(profile ?? {});
+      } catch {
+        return { ok: false, error: t("networkProblem") };
+      }
       const data = await res.json().catch(() => ({}));
       if (!res.ok) return { ok: false, error: data.error as string | undefined, field: data.field };
 
       setTable(data.table);
       setRestaurant(data.restaurant);
       if (data.needsProfile) {
-        // Already told us on the homepage (or a previous visit): don't ask twice
+        // Already told us on a previous visit: don't ask twice
         const saved = profile ? null : readSavedGuest();
         if (saved) {
-          const again = await fetch("/api/sessions/init", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ qrSlug, deviceHash: getOrCreateDeviceHash(), ...saved }),
-          });
-          const next = await again.json().catch(() => ({}));
-          if (again.ok && next.session) {
+          const again = await init(saved).catch(() => null);
+          const next = again ? await again.json().catch(() => ({})) : {};
+          if (again?.ok && next.session) {
             setSession(next.session);
             setPhase("ready");
             void fetchOrders();
@@ -164,50 +157,52 @@ export function TableExperienceClient({ qrSlug }: { qrSlug: string }) {
       }
       return { ok: true as const };
     },
-    [fetchOrders, qrSlug]
+    [fetchOrders, qrSlug, t]
   );
 
-  // First load: resume this phone's visit, or ask for name and number
+  // First load: resume this phone's visit, or ask for name and number.
+  // Runs once per table link, even if a callback changes later (e.g. the language).
+  const openedFor = useRef<string | null>(null);
+  const openTableRef = useRef(openTable);
   useEffect(() => {
-    const t = setTimeout(() => {
-      void Promise.all([openTable(), fetchMenu()]).then(([result]) => {
+    openTableRef.current = openTable;
+  }, [openTable]);
+  useEffect(() => {
+    if (openedFor.current === qrSlug) return;
+    const timer = setTimeout(() => {
+      openedFor.current = qrSlug;
+      void Promise.all([openTableRef.current(), fetchMenu()]).then(([result]) => {
         if (!result.ok) endVisit(result.error || "We couldn't open this table. Please scan the QR again.");
       });
     }, 0);
-    return () => clearTimeout(t);
-  }, [endVisit, fetchMenu, openTable]);
+    return () => clearTimeout(timer);
+  }, [endVisit, fetchMenu, qrSlug]);
 
-  // Live updates: stock changes, order progress, bill closed
+  // Live updates for this phone only: its orders, stock changes, bill closed
   useEffect(() => {
     if (phase !== "ready") return;
-    const es = new EventSource("/api/kitchen/stream");
+    const es = new EventSource("/api/sessions/stream");
     es.addEventListener("menu:updated", () => void fetchMenu());
     es.addEventListener("kitchen:rush", () => void fetchMenu());
+    es.addEventListener("order:created", () => void fetchOrders());
     es.addEventListener("order:updated", () => void fetchOrders());
-    es.addEventListener("session:revoked", (e) => {
-      try {
-        const payload = JSON.parse((e as MessageEvent).data);
-        if (session && payload.sessionId === session.id) {
-          endVisit("Your bill has been closed. Thanks for visiting! Scan the table QR again if you'd like to order more.");
-        }
-      } catch {
-        // ignore malformed events
-      }
-    });
+    es.addEventListener("session:revoked", () =>
+      endVisit("Your bill has been closed. Thanks for visiting! Scan the table QR again if you'd like to order more.")
+    );
     return () => es.close();
-  }, [endVisit, fetchMenu, fetchOrders, phase, session]);
+  }, [endVisit, fetchMenu, fetchOrders, phase]);
 
   // Came from the homepage basket: open checkout once the table is ready
   useEffect(() => {
     if (phase !== "ready") return;
     const url = new URL(window.location.href);
     if (!url.searchParams.has("checkout")) return;
-    const t = setTimeout(() => {
+    const timer = setTimeout(() => {
       url.searchParams.delete("checkout");
       window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
       if (useCartStore.getState().items.length > 0) setCartOpen(true);
     }, 350);
-    return () => clearTimeout(t);
+    return () => clearTimeout(timer);
   }, [phase]);
 
   useTableHeartbeat({
@@ -243,9 +238,9 @@ export function TableExperienceClient({ qrSlug }: { qrSlug: string }) {
     [cart, menuById]
   );
   const itemCount = cart.reduce((s, i) => s + i.quantity, 0);
-  const subtotal = cart.reduce((s, i) => s + i.price * i.quantity, 0);
-  const total = cart.length > 0 && estimate ? estimate.totalAmount : subtotal;
-  const activeOrders = orders.filter((o) => ACTIVE.includes(o.status));
+  const subtotal = cart.reduce((s, i) => s + i.pricePoisha * i.quantity, 0);
+  const total = cart.length > 0 && estimate ? estimate.totalPoisha : subtotal;
+  const activeOrders = orders.filter((o) => isOpenStatus(o.status));
   const latestActive = activeOrders[0];
 
   const add = useCallback(
@@ -255,7 +250,8 @@ export function TableExperienceClient({ qrSlug }: { qrSlug: string }) {
       addItem({
         menuItemId: live.id,
         name: live.name,
-        price: live.price,
+        nameBn: live.nameBn,
+        pricePoisha: live.pricePoisha,
         emoji: live.emoji,
         imageUrl: live.imageUrl,
         prepType: live.prepType,
@@ -268,13 +264,14 @@ export function TableExperienceClient({ qrSlug }: { qrSlug: string }) {
   );
 
   const placeOrder = async () => {
-    if (!session || cart.length === 0) return;
+    if (!session || cart.length === 0 || placing) return;
     setOrderError(null);
     setOtpError(null);
     if (!session.otpVerified && otp.length !== 4) {
       setOtpError("Enter the 4-digit table code from your waiter.");
       return;
     }
+    requestIdRef.current ??= newRequestId();
     setPlacing(true);
     try {
       const res = await fetch("/api/orders", {
@@ -284,29 +281,32 @@ export function TableExperienceClient({ qrSlug }: { qrSlug: string }) {
           items: cart.map((i) => ({ menuItemId: i.menuItemId, quantity: i.quantity })),
           notes,
           tableOtp: session.otpVerified ? undefined : otp,
+          clientRequestId: requestIdRef.current,
         }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        if (res.status === 401) return endVisit(data.error);
+        if (res.status === 401) return endVisit(data.error || "Your table visit has ended. Please scan the QR again.");
         if (typeof data.code === "string" && data.code.startsWith("OTP_")) {
           // The code may have changed since this phone used it: ask again
           setSession((s) => (s ? { ...s, otpVerified: false } : s));
-          setOtpError(data.error);
+          setOtpError(data.error || "That table code isn't right.");
         } else {
-          setOrderError(data.error || "Couldn't place your order. Please try again.");
+          setOrderError(data.error || `Couldn't place your order (error ${res.status}). Please try again.`);
         }
         if (res.status === 409) void fetchMenu();
         return;
       }
       sfx.coin(soundEnabled);
+      requestIdRef.current = null;
       setSession((s) => (s ? { ...s, otpVerified: true } : s));
       setOtp("");
       clearCart();
       setCartOpen(false);
       router.push(`/t/${qrSlug}/order/${data.order.id}`);
     } catch {
-      setOrderError("Network problem. Please try again.");
+      // Same checkout id on the next tap, so a retry can't order twice
+      setOrderError(t("networkProblem"));
     } finally {
       setPlacing(false);
     }
@@ -330,9 +330,7 @@ export function TableExperienceClient({ qrSlug }: { qrSlug: string }) {
       <Shell>
         <div className="w-full max-w-sm rounded-[28px] bg-ink-soft border border-cream/10 p-7 text-center space-y-4">
           <Wordmark name={restaurant?.name || "Coal & Coffee"} className="text-cream!" ampClassName="text-mustard-400" />
-          <p className="text-cream/80 text-sm leading-relaxed">
-            {endedMessage || "This table visit has ended."}
-          </p>
+          <p className="text-cream/80 text-sm leading-relaxed">{endedMessage || "This table visit has ended."}</p>
           <button
             type="button"
             onClick={() => {
@@ -362,6 +360,16 @@ export function TableExperienceClient({ qrSlug }: { qrSlug: string }) {
 
   return (
     <>
+      <button
+        type="button"
+        onClick={langToggle.toggle}
+        className="fixed top-3 right-3 z-50 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-ink/85 text-cream text-xs font-bold backdrop-blur border border-cream/15 hover:bg-ink"
+        aria-label={langToggle.lang === "en" ? "বাংলায় দেখুন" : "Show in English"}
+      >
+        <Languages className="w-3.5 h-3.5" />
+        <span className={langToggle.lang === "en" ? "font-bangla" : ""}>{langToggle.label}</span>
+      </button>
+
       <CustomerPortalClient
         restaurantName={restaurant?.name || "Coal & Coffee"}
         tagline={restaurant?.tagline || ""}
@@ -389,18 +397,14 @@ export function TableExperienceClient({ qrSlug }: { qrSlug: string }) {
                 animate={{ y: 0, opacity: 1 }}
                 exit={{ y: 40, opacity: 0 }}
                 onClick={() =>
-                  activeOrders.length > 1
-                    ? setOrdersOpen(true)
-                    : router.push(`/t/${qrSlug}/order/${latestActive.id}`)
+                  activeOrders.length > 1 ? setOrdersOpen(true) : router.push(`/t/${qrSlug}/order/${latestActive.id}`)
                 }
                 className="pointer-events-auto w-full rounded-2xl bg-ink text-cream p-3 shadow-[0_14px_30px_-12px_rgba(29,19,15,0.8)] border border-cream/10 text-left"
               >
                 <div className="flex items-center justify-between gap-2 mb-2">
                   <span className="text-xs font-bold">
                     Order #{latestActive.orderNumber}
-                    {activeOrders.length > 1 && (
-                      <span className="text-cream/60"> +{activeOrders.length - 1} more</span>
-                    )}
+                    {activeOrders.length > 1 && <span className="text-cream/60"> +{activeOrders.length - 1} more</span>}
                     <span className="block text-[11px] font-medium text-cream/70">
                       {orderStatusLine(latestActive.status)}
                     </span>
@@ -413,131 +417,44 @@ export function TableExperienceClient({ qrSlug }: { qrSlug: string }) {
               </motion.button>
             )}
             {itemCount > 0 && !cartOpen && (
-              <BasketButton items={basketItems} total={total} label="View basket" onOpen={() => setCartOpen(true)} />
+              <BasketButton
+                items={basketItems}
+                totalPoisha={total}
+                label={t("viewBasket")}
+                onOpen={() => setCartOpen(true)}
+              />
             )}
           </AnimatePresence>
         </div>
       </div>
 
-      {/* Basket + checkout */}
-      <Sheet open={cartOpen} onClose={() => setCartOpen(false)} title="Your basket" Icon={ShoppingBag}>
-        {cart.length === 0 ? (
-          <BasketList items={cart} onIncrement={() => {}} onDecrement={decrementItem} />
-        ) : (
-          <div className="space-y-4">
-            <BasketList
-              items={basketItems}
-              onIncrement={(id) => {
-                const live = menuById.get(id);
-                if (live) add(live);
-              }}
-              onDecrement={decrementItem}
-            />
-            <BasketTotal amount={total} />
+      <CheckoutSheet
+        open={cartOpen}
+        onClose={() => setCartOpen(false)}
+        items={basketItems}
+        totalPoisha={total}
+        estimate={estimate}
+        notes={notes}
+        onNotes={setNotes}
+        needsCode={!session?.otpVerified}
+        tableNumber={table.tableNumber}
+        otp={otp}
+        onOtp={(v) => {
+          setOtp(v);
+          setOtpError(null);
+        }}
+        otpError={otpError}
+        orderError={orderError}
+        placing={placing}
+        onIncrement={(id) => {
+          const live = menuById.get(id);
+          if (live) add(live);
+        }}
+        onDecrement={decrementItem}
+        onPlace={() => void placeOrder()}
+      />
 
-            {estimate && (
-              <div className="flex items-center gap-2 px-4 py-3 rounded-2xl bg-mustard-400/25 text-sm text-ink">
-                <Clock className="w-4 h-4 text-tomato shrink-0" />
-                About {estimate.minMinutes}–{estimate.maxMinutes} min once your waiter confirms the table
-              </div>
-            )}
-
-            <label className="block">
-              <span className="text-xs font-bold uppercase tracking-wider text-ink/60">Note for the kitchen</span>
-              <input
-                type="text"
-                value={notes}
-                maxLength={240}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder="e.g. no onions, extra spicy"
-                className="mt-1 w-full px-4 py-3 rounded-2xl bg-[#fffaf1] border border-ink/15 text-sm text-ink placeholder:text-ink/40 focus:outline-none focus:border-tomato"
-              />
-            </label>
-
-            {!session?.otpVerified && (
-              <div className="p-4 rounded-2xl bg-ink text-cream space-y-2.5">
-                <div className="flex items-start gap-2.5">
-                  <KeyRound className="w-5 h-5 text-mustard-400 shrink-0 mt-0.5" />
-                  <div>
-                    <div className="font-bold text-sm">Table code</div>
-                    <p className="text-xs text-cream/70 leading-snug">
-                      Ask your waiter for Table {table.tableNumber}&apos;s 4-digit code. Entering it books
-                      the table for you.
-                    </p>
-                  </div>
-                </div>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  maxLength={4}
-                  value={otp}
-                  onChange={(e) => {
-                    setOtp(e.target.value.replace(/\D/g, "").slice(0, 4));
-                    setOtpError(null);
-                  }}
-                  placeholder="• • • •"
-                  aria-label="Table code from your waiter"
-                  aria-invalid={Boolean(otpError)}
-                  className="w-full px-4 py-3 rounded-2xl bg-cream text-ink text-center font-mono-num font-bold text-2xl tracking-[0.6em] placeholder:text-ink/30 focus:outline-none"
-                />
-                {otpError && <p role="alert" className="text-xs font-bold text-mustard-300">{otpError}</p>}
-              </div>
-            )}
-
-            {orderError && (
-              <p role="alert" className="flex items-center gap-2 p-3 rounded-2xl bg-tomato/10 text-sm text-tomato-dark">
-                <AlertTriangle className="w-4 h-4 shrink-0" /> {orderError}
-              </p>
-            )}
-
-            <button
-              type="button"
-              disabled={placing}
-              onClick={() => void placeOrder()}
-              className="w-full py-4 rounded-full bg-ink text-cream font-condensed uppercase text-lg tracking-wide flex items-center justify-center gap-2 hover:bg-tomato disabled:opacity-60 transition-colors"
-            >
-              {placing ? "Sending…" : (
-                <>
-                  Place order · ${total.toFixed(2)} <ArrowRight className="w-4 h-4" />
-                </>
-              )}
-            </button>
-          </div>
-        )}
-      </Sheet>
-
-      {/* All of this phone's orders, with progress */}
-      <Sheet open={ordersOpen} onClose={() => setOrdersOpen(false)} title="My orders" Icon={Receipt}>
-        {orders.length === 0 ? (
-          <p className="py-8 text-center text-sm text-ink/60">No orders yet. Add something from the menu!</p>
-        ) : (
-          <ul className="space-y-3">
-            {orders.map((o) => (
-              <li key={o.id}>
-                <Link
-                  href={`/t/${qrSlug}/order/${o.id}`}
-                  className="block p-4 rounded-2xl bg-[#fffaf1] border border-ink/10 hover:border-tomato transition-colors space-y-3"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="font-bold text-ink">Order #{o.orderNumber}</div>
-                      <div className="text-xs text-ink/60">
-                        {o.itemCount} item{o.itemCount === 1 ? "" : "s"} · ${o.totalAmount.toFixed(2)}
-                      </div>
-                    </div>
-                    <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-tomato">
-                      Track <ChevronRight className="w-3.5 h-3.5" />
-                    </span>
-                  </div>
-                  <OrderProgress status={o.status} />
-                  <p className="text-xs font-medium text-ink/70">{orderStatusLine(o.status)}</p>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Sheet>
+      <MyOrdersSheet open={ordersOpen} onClose={() => setOrdersOpen(false)} orders={orders} qrSlug={qrSlug} />
     </>
   );
 }
@@ -549,69 +466,3 @@ function Shell({ children }: { children: React.ReactNode }) {
     </div>
   );
 }
-
-export function Sheet({
-  open,
-  onClose,
-  title,
-  Icon,
-  children,
-}: {
-  open: boolean;
-  onClose: () => void;
-  title: string;
-  Icon: typeof Receipt;
-  children: React.ReactNode;
-}) {
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
-
-  return (
-    <AnimatePresence>
-      {open && (
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          className="fixed inset-0 z-50 bg-ink/60 backdrop-blur-sm flex items-end sm:items-center justify-center"
-          onClick={onClose}
-        >
-          <motion.div
-            role="dialog"
-            aria-modal="true"
-            aria-label={title}
-            initial={{ y: "100%" }}
-            animate={{ y: 0 }}
-            exit={{ y: "100%" }}
-            transition={{ type: "spring", stiffness: 320, damping: 32 }}
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg max-h-[88vh] overflow-y-auto rounded-t-[28px] sm:rounded-[28px] bg-cream p-5 sm:p-6 text-ink"
-          >
-            <div className="mx-auto -mt-1 mb-3 h-1.5 w-10 rounded-full bg-ink/15 sm:hidden" aria-hidden />
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="font-condensed uppercase text-3xl leading-none tracking-wide flex items-center gap-2.5">
-                <Icon className="w-5 h-5 text-tomato" /> {title}
-              </h2>
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="Close"
-                className="w-9 h-9 rounded-full bg-ink/10 flex items-center justify-center hover:bg-ink/20"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            {children}
-          </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>
-  );
-}
-

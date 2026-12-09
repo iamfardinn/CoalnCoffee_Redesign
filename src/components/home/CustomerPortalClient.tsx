@@ -21,9 +21,11 @@ import { MenuGrid } from "./MenuGrid";
 export interface MenuPreview {
   id: string;
   name: string;
+  /** Bangla name, shown when the guest picks বাংলা */
+  nameBn?: string | null;
   description: string | null;
   category: string;
-  price: number;
+  pricePoisha: number;
   /** Dish photo for the menu spotlight; the emoji stands in when there is none */
   imageUrl?: string | null;
   emoji: string;

@@ -1,281 +1,109 @@
+import crypto from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 import { DEFAULT_MENU_PHOTOS } from "./menuPhotos";
+import { dhakaDayKey } from "../src/lib/time";
 
 const prisma = new PrismaClient();
+
+/** Random, unguessable link id for a table's QR code. */
+const newQrSlug = () => crypto.randomBytes(8).toString("base64url");
+
+/** Old demo slugs like "table-1" are easy to guess; the seed replaces them. */
+const GUESSABLE_SLUG = /^(table|patio)-\d+$/;
+
+const taka = (amount: number) => Math.round(amount * 100);
+
+type SeedItem = {
+  name: string;
+  nameBn: string;
+  description: string;
+  category: string;
+  priceTaka: number;
+  emoji: string;
+  tags: string;
+  prepType: "PRE_COOKED" | "COOK_ON_DEMAND";
+  basePrepMinutes: number;
+  station: "MAIN_KITCHEN" | "GRILL" | "FRYER" | "BEVERAGE";
+  stockQuantity: number | null;
+};
+
+const MENU: SeedItem[] = [
+  // Drinks
+  { name: "Nitro Cold Brew", nameBn: "নাইট্রো কোল্ড ব্রু", description: "Smooth 18-hour slow-steeped coffee, poured with nitrogen.", category: "Craft Drinks", priceTaka: 320, emoji: "☕", tags: "Instant Pour,Best Seller", prepType: "PRE_COOKED", basePrepMinutes: 2, station: "BEVERAGE", stockQuantity: null },
+  { name: "Yuzu Matcha Fizz", nameBn: "ইউজু মাচা ফিজ", description: "Matcha layered over sparkling yuzu tonic.", category: "Craft Drinks", priceTaka: 380, emoji: "🍵", tags: "Refreshing,Signature", prepType: "COOK_ON_DEMAND", basePrepMinutes: 4, station: "BEVERAGE", stockQuantity: 14 },
+  { name: "Salted Caramel Shakerato", nameBn: "সল্টেড ক্যারামেল শেকারাতো", description: "Double ristretto shaken hard with sea-salt caramel and oat cream.", category: "Craft Drinks", priceTaka: 350, emoji: "🧊", tags: "Barista Pick", prepType: "COOK_ON_DEMAND", basePrepMinutes: 4, station: "BEVERAGE", stockQuantity: null },
+  // Quick bites
+  { name: "Butter Croissant", nameBn: "বাটার ক্রোয়াসাঁ", description: "Flaky butter croissant, warmed until crisp.", category: "Quick Bites", priceTaka: 220, emoji: "🥐", tags: "Ready Fast,Warm", prepType: "PRE_COOKED", basePrepMinutes: 2, station: "MAIN_KITCHEN", stockQuantity: 10 },
+  { name: "Truffle Parmesan Fries", nameBn: "ট্রাফল পারমেজান ফ্রাইজ", description: "Crispy fries tossed in truffle oil and parmesan.", category: "Quick Bites", priceTaka: 350, emoji: "🍟", tags: "Crispy,Shareable", prepType: "COOK_ON_DEMAND", basePrepMinutes: 6, station: "FRYER", stockQuantity: null },
+  { name: "Karaage Popcorn Chicken", nameBn: "কারাগে পপকর্ন চিকেন", description: "Ginger-soy crispy chicken bites with spicy mayo.", category: "Quick Bites", priceTaka: 450, emoji: "🍗", tags: "Crispy,Spicy", prepType: "COOK_ON_DEMAND", basePrepMinutes: 8, station: "FRYER", stockQuantity: 12 },
+  // Grill & mains
+  { name: "Pixel Smash Burger", nameBn: "পিক্সেল স্ম্যাশ বার্গার", description: "Double smashed beef patty, cheddar, caramelised onion and house sauce on brioche.", category: "Grill & Mains", priceTaka: 690, emoji: "🍔", tags: "Chef Pick,Limited", prepType: "COOK_ON_DEMAND", basePrepMinutes: 12, station: "GRILL", stockQuantity: 8 },
+  { name: "Hot Honey Chicken Sando", nameBn: "হট হানি চিকেন স্যান্ডো", description: "Fried chicken thigh, chilli honey glaze, pickled slaw.", category: "Grill & Mains", priceTaka: 590, emoji: "🥪", tags: "Spicy,Crispy", prepType: "COOK_ON_DEMAND", basePrepMinutes: 11, station: "FRYER", stockQuantity: 10 },
+  { name: "Miso Glazed Salmon Bowl", nameBn: "মিসো গ্লেজড স্যামন বোল", description: "Seared salmon, rice, edamame, avocado and sesame.", category: "Grill & Mains", priceTaka: 890, emoji: "🥗", tags: "High Protein", prepType: "COOK_ON_DEMAND", basePrepMinutes: 13, station: "MAIN_KITCHEN", stockQuantity: 6 },
+  { name: "Wood-Fired Margherita", nameBn: "উড-ফায়ার্ড মার্গারিটা", description: "Tomato, mozzarella, fresh basil and olive oil.", category: "Grill & Mains", priceTaka: 750, emoji: "🍕", tags: "Vegetarian", prepType: "COOK_ON_DEMAND", basePrepMinutes: 10, station: "MAIN_KITCHEN", stockQuantity: null },
+  // Desserts
+  { name: "Matcha Basque Cheesecake", nameBn: "মাচা বাস্ক চিজকেক", description: "Caramelised crust with a soft matcha cream centre.", category: "Desserts", priceTaka: 420, emoji: "🍰", tags: "Limited Batch,Ready Fast", prepType: "PRE_COOKED", basePrepMinutes: 3, station: "MAIN_KITCHEN", stockQuantity: 4 },
+  { name: "Espresso Brownie Sundae", nameBn: "এসপ্রেসো ব্রাউনি সানডে", description: "Dark-chocolate brownie with vanilla ice cream.", category: "Desserts", priceTaka: 390, emoji: "🍨", tags: "Sweet", prepType: "PRE_COOKED", basePrepMinutes: 3, station: "MAIN_KITCHEN", stockQuantity: 9 },
+];
 
 async function main() {
   console.log("Seeding Coal & Coffee database...");
 
-  // Upsert restaurant (single venue demo)
-  const existing = await prisma.restaurant.findFirst();
-  const pinExpiresAt = new Date(Date.now() + 45 * 60 * 1000);
-
+  const existing = await prisma.restaurant.findFirst({ orderBy: { id: "asc" } });
   const restaurant = existing
     ? await prisma.restaurant.update({
         where: { id: existing.id },
-        data: {
-          name: "Coal & Coffee",
-          tagline: "Craft Bistro & Retro Arcade",
-          currentVenuePin: existing.currentVenuePin || "4829",
-          pinExpiresAt: existing.pinExpiresAt > new Date() ? existing.pinExpiresAt : pinExpiresAt,
-        },
+        data: { name: "Coal & Coffee", tagline: "Craft Bistro & Retro Arcade" },
       })
     : await prisma.restaurant.create({
-        data: {
-          name: "Coal & Coffee",
-          tagline: "Craft Bistro & Retro Arcade",
-          latitude: 23.8103,
-          longitude: 90.4125,
-          geofenceRadiusMeter: 50,
-          currentVenuePin: "4829",
-          pinExpiresAt,
-          rushMode: false,
-          allowedCidrs: "",
-        },
+        data: { name: "Coal & Coffee", tagline: "Craft Bistro & Retro Arcade", rushMode: false },
       });
 
-  // Tables
+  // Tables, each with a random QR link id
   const tableConfigs = [
-    { tableNumber: "T1", qrSlug: "table-1", seats: 2, zone: "Window Booth" },
-    { tableNumber: "T2", qrSlug: "table-2", seats: 4, zone: "Main Floor" },
-    { tableNumber: "T3", qrSlug: "table-3", seats: 4, zone: "Main Floor" },
-    { tableNumber: "T4", qrSlug: "table-4", seats: 6, zone: "Arcade Lounge" },
-    { tableNumber: "P1", qrSlug: "patio-1", seats: 4, zone: "Garden Patio" },
+    { tableNumber: "T1", seats: 2, zone: "Window Booth" },
+    { tableNumber: "T2", seats: 4, zone: "Main Floor" },
+    { tableNumber: "T3", seats: 4, zone: "Main Floor" },
+    { tableNumber: "T4", seats: 6, zone: "Arcade Lounge" },
+    { tableNumber: "P1", seats: 4, zone: "Garden Patio" },
   ];
-
   for (const t of tableConfigs) {
-    await prisma.table.upsert({
-      where: { qrSlug: t.qrSlug },
-      update: {
-        tableNumber: t.tableNumber,
-        seats: t.seats,
-        zone: t.zone,
-        isActive: true,
-      },
-      create: {
-        restaurantId: restaurant.id,
-        tableNumber: t.tableNumber,
-        qrSlug: t.qrSlug,
-        seats: t.seats,
-        zone: t.zone,
-        isActive: true,
-      },
-    });
+    const found = await prisma.table.findFirst({ where: { restaurantId: restaurant.id, tableNumber: t.tableNumber } });
+    if (found) {
+      await prisma.table.update({
+        where: { id: found.id },
+        data: {
+          seats: t.seats,
+          zone: t.zone,
+          isActive: true,
+          ...(GUESSABLE_SLUG.test(found.qrSlug) ? { qrSlug: newQrSlug() } : {}),
+        },
+      });
+    } else {
+      await prisma.table.create({ data: { restaurantId: restaurant.id, ...t, qrSlug: newQrSlug(), isActive: true } });
+    }
   }
 
-  // Menu items
-  const existingCount = await prisma.menuItem.count({
-    where: { restaurantId: restaurant.id },
-  });
-
-  if (existingCount === 0) {
-    await prisma.menuItem.createMany({
-      data: [
-        // BEVERAGE (fast PRE_COOKED / quick pour & COOK_ON_DEMAND espresso)
-        {
-          restaurantId: restaurant.id,
-          name: "Nitro Cold Brew",
-          description: "Velvety 18-hour Kyoto slow-steeped coffee infused with nitrogen.",
-          category: "Craft Drinks",
-          price: 5.5,
-          emoji: "☕",
-          tags: "Instant Pour,Best Seller",
-          prepType: "PRE_COOKED",
-          basePrepMinutes: 2,
-          station: "BEVERAGE",
-          stockQuantity: null,
-          isAvailable: true,
-          sortOrder: 1,
-        },
-        {
-          restaurantId: restaurant.id,
-          name: "Yuzu Matcha Fizz",
-          description: "Ceremonial Uji matcha layered over sparkling Japanese yuzu tonic.",
-          category: "Craft Drinks",
-          price: 6.25,
-          emoji: "🍵",
-          tags: "Refreshing,Signature",
-          prepType: "COOK_ON_DEMAND",
-          basePrepMinutes: 4,
-          station: "BEVERAGE",
-          stockQuantity: 14,
-          isAvailable: true,
-          sortOrder: 2,
-        },
-        {
-          restaurantId: restaurant.id,
-          name: "Salted Caramel Shakerato",
-          description: "Double ristretto shaken hard with sea-salt caramel & oat cream.",
-          category: "Craft Drinks",
-          price: 5.75,
-          emoji: "🧊",
-          tags: "Barista Pick",
-          prepType: "COOK_ON_DEMAND",
-          basePrepMinutes: 4,
-          station: "BEVERAGE",
-          stockQuantity: null,
-          isAvailable: true,
-          sortOrder: 3,
-        },
-
-        // QUICK BITES (PRE_COOKED & FRYER)
-        {
-          restaurantId: restaurant.id,
-          name: "Butter Croissant",
-          description: "Flaky French-butter viennoiserie warmed to crisp golden layers.",
-          category: "Quick Bites",
-          price: 4.5,
-          emoji: "🥐",
-          tags: "Ready Fast,Warm",
-          prepType: "PRE_COOKED",
-          basePrepMinutes: 2,
-          station: "MAIN_KITCHEN",
-          stockQuantity: 10,
-          isAvailable: true,
-          sortOrder: 4,
-        },
-        {
-          restaurantId: restaurant.id,
-          name: "Truffle Parmesan Fries",
-          description: "Hand-cut crispy shoestring fries tossed in white truffle oil & aged grana.",
-          category: "Quick Bites",
-          price: 7.5,
-          emoji: "🍟",
-          tags: "Crispy,Shareable",
-          prepType: "COOK_ON_DEMAND",
-          basePrepMinutes: 6,
-          station: "FRYER",
-          stockQuantity: null,
-          isAvailable: true,
-          sortOrder: 5,
-        },
-        {
-          restaurantId: restaurant.id,
-          name: "Karaage Popcorn Chicken",
-          description: "Ginger-soy marinated crispy thigh bites with spicy yuzu mayo.",
-          category: "Quick Bites",
-          price: 9.5,
-          emoji: "🍗",
-          tags: "Crispy,Spicy",
-          prepType: "COOK_ON_DEMAND",
-          basePrepMinutes: 8,
-          station: "FRYER",
-          stockQuantity: 12,
-          isAvailable: true,
-          sortOrder: 6,
-        },
-
-        // GRILL & MAINS (COOK_ON_DEMAND)
-        {
-          restaurantId: restaurant.id,
-          name: "Pixel Smash Burger",
-          description: "Double seared wagyu patty, aged cheddar, caramelized onion & pixel sauce on brioche.",
-          category: "Grill & Mains",
-          price: 14.5,
-          emoji: "🍔",
-          tags: "Chef Pick,Limited",
-          prepType: "COOK_ON_DEMAND",
-          basePrepMinutes: 12,
-          station: "GRILL",
-          stockQuantity: 8,
-          isAvailable: true,
-          sortOrder: 7,
-        },
-        {
-          restaurantId: restaurant.id,
-          name: "Hot Honey Chicken Sando",
-          description: "Buttermilk fried chicken thigh, habanero honey glaze, pickled slaw.",
-          category: "Grill & Mains",
-          price: 13.0,
-          emoji: "🥪",
-          tags: "Spicy,Crispy",
-          prepType: "COOK_ON_DEMAND",
-          basePrepMinutes: 11,
-          station: "FRYER",
-          stockQuantity: 10,
-          isAvailable: true,
-          sortOrder: 8,
-        },
-        {
-          restaurantId: restaurant.id,
-          name: "Miso Glazed Salmon Bowl",
-          description: "Pan-seared Atlantic salmon, sushi rice, edamame, avocado & sesame nori.",
-          category: "Grill & Mains",
-          price: 16.5,
-          emoji: "🥗",
-          tags: "High Protein",
-          prepType: "COOK_ON_DEMAND",
-          basePrepMinutes: 13,
-          station: "MAIN_KITCHEN",
-          stockQuantity: 6,
-          isAvailable: true,
-          sortOrder: 9,
-        },
-        {
-          restaurantId: restaurant.id,
-          name: "Wood-Fired Margherita",
-          description: "San Marzano tomato, fior di latte mozzarella, fresh basil & EVOO.",
-          category: "Grill & Mains",
-          price: 14.0,
-          emoji: "🍕",
-          tags: "Vegetarian",
-          prepType: "COOK_ON_DEMAND",
-          basePrepMinutes: 10,
-          station: "MAIN_KITCHEN",
-          stockQuantity: null,
-          isAvailable: true,
-          sortOrder: 10,
-        },
-
-        // DESSERTS (PRE_COOKED)
-        {
-          restaurantId: restaurant.id,
-          name: "Matcha Basque Cheesecake",
-          description: "Caramelized crust with a molten ceremonial matcha cream center.",
-          category: "Desserts",
-          price: 8.5,
-          emoji: "🍰",
-          tags: "Limited Batch,Ready Fast",
-          prepType: "PRE_COOKED",
-          basePrepMinutes: 3,
-          station: "MAIN_KITCHEN",
-          stockQuantity: 4,
-          isAvailable: true,
-          sortOrder: 11,
-        },
-        {
-          restaurantId: restaurant.id,
-          name: "Espresso Brownie Sundae",
-          description: "Fudge dark-chocolate brownie slice topped with vanilla bean gelato.",
-          category: "Desserts",
-          price: 7.75,
-          emoji: "🍨",
-          tags: "Sweet",
-          prepType: "PRE_COOKED",
-          basePrepMinutes: 3,
-          station: "MAIN_KITCHEN",
-          stockQuantity: 9,
-          isAvailable: true,
-          sortOrder: 12,
-        },
-      ],
-    });
+  // Menu (prices in poisha); existing items get taka prices and Bangla names by name
+  for (const [index, item] of MENU.entries()) {
+    const { priceTaka, ...rest } = item;
+    const data = { ...rest, pricePoisha: taka(priceTaka), sortOrder: index + 1 };
+    const found = await prisma.menuItem.findFirst({ where: { restaurantId: restaurant.id, name: item.name } });
+    if (found) {
+      await prisma.menuItem.update({ where: { id: found.id }, data: { nameBn: data.nameBn, pricePoisha: data.pricePoisha } });
+    } else {
+      await prisma.menuItem.create({ data: { restaurantId: restaurant.id, ...data } });
+    }
   }
 
   // Dish photos for the menu spotlight; never overwrites a photo a manager set
   for (const [name, imageUrl] of Object.entries(DEFAULT_MENU_PHOTOS)) {
-    await prisma.menuItem.updateMany({
-      where: { restaurantId: restaurant.id, name, imageUrl: null },
-      data: { imageUrl },
-    });
+    await prisma.menuItem.updateMany({ where: { restaurantId: restaurant.id, name, imageUrl: null }, data: { imageUrl } });
   }
 
-  // Seed a few daily arcade scores so leaderboard looks alive immediately
-  const dayKey = new Date().toISOString().slice(0, 10);
-  const scoreCount = await prisma.arcadeScore.count({
-    where: { restaurantId: restaurant.id, dayKey },
-  });
-
+  // A few of today's arcade scores (Dhaka date) so the leaderboard isn't empty
+  const dayKey = dhakaDayKey();
+  const scoreCount = await prisma.arcadeScore.count({ where: { restaurantId: restaurant.id, dayKey } });
   if (scoreCount === 0) {
     await prisma.arcadeScore.createMany({
       data: [
@@ -288,7 +116,9 @@ async function main() {
     });
   }
 
-  console.log("Seed completed! Restaurant:", restaurant.name, "Venue PIN:", restaurant.currentVenuePin);
+  const tables = await prisma.table.findMany({ where: { restaurantId: restaurant.id }, orderBy: { tableNumber: "asc" } });
+  console.log(`Seed completed for ${restaurant.name}. Table QR links:`);
+  for (const t of tables) console.log(`  ${t.tableNumber}: /t/${t.qrSlug}`);
 }
 
 main()

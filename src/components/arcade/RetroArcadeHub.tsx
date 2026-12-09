@@ -69,14 +69,15 @@ export function RetroArcadeHub({ tableNumber, defaultAlias, pausedByFoodReady }:
         await fetch("/api/arcade/score", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ game: id, score: finalScore, guestAlias: playerAlias, tableNumber }),
+          // The table number comes from the guest's session on the server
+          body: JSON.stringify({ game: id, score: finalScore, guestAlias: playerAlias }),
         });
         fetchLeaderboard();
       } catch {
         // non-blocking
       }
     },
-    [fetchLeaderboard, playerAlias, tableNumber]
+    [fetchLeaderboard, playerAlias]
   );
 
   const board = leaderboard[activeGame] || [];

@@ -6,6 +6,8 @@ import {
   MIN_PASSWORD_LENGTH,
   hashPassword,
   normalizeUsername,
+  setupPolicy,
+  setupTokenMatches,
   startStaffSession,
 } from "@/lib/staffAuth";
 
@@ -18,14 +20,30 @@ const setupSchema = z.object({
     .max(40)
     .regex(/^[a-zA-Z0-9._-]+$/, "Use letters, numbers, dots, dashes or underscores."),
   password: z.string().min(MIN_PASSWORD_LENGTH).max(200),
+  setupToken: z.string().max(200).optional(),
 });
 
 /**
  * First-run only: creates the first manager account while no staff accounts
  * exist, then signs them in. Once any account exists this endpoint refuses.
+ *
+ * On a production server it needs SETUP_TOKEN (set in the server's
+ * environment, typed into the form). Without one it is switched off: run
+ * `npm run create-manager` on the server instead.
  */
 export async function POST(request: Request) {
   try {
+    const policy = setupPolicy();
+    if (policy === "disabled") {
+      return NextResponse.json(
+        {
+          error: "Browser setup is switched off on this server. Create the first manager with `npm run create-manager`.",
+          code: "SETUP_DISABLED",
+        },
+        { status: 403 }
+      );
+    }
+
     const rl = await rateLimit(`staff-setup:${getClientIp(request)}`, 10, 900);
     if (!rl.allowed) {
       return NextResponse.json({ error: "Too many attempts. Please wait." }, { status: 429 });
@@ -45,9 +63,13 @@ export async function POST(request: Request) {
       );
     }
 
-    const restaurant = await prisma.restaurant.findFirst();
+    if (policy === "token" && !setupTokenMatches(parsed.data.setupToken)) {
+      return NextResponse.json({ error: "The setup token isn't right.", code: "SETUP_TOKEN" }, { status: 403 });
+    }
+
+    const restaurant = await prisma.restaurant.findFirst({ orderBy: { id: "asc" } });
     if (!restaurant) {
-      return NextResponse.json({ error: "Restaurant is not set up yet." }, { status: 404 });
+      return NextResponse.json({ error: "Restaurant is not set up yet. Run the seed first." }, { status: 404 });
     }
 
     const passwordHash = await hashPassword(parsed.data.password);

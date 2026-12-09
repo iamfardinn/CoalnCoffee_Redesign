@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { StaffAccountsPanel } from "@/components/admin/StaffAccountsPanel";
+import { MenuAdminCard, type AdminMenuItem } from "@/components/admin/MenuAdminCard";
+import { formatTaka } from "@/lib/money";
 import {
   Card,
   CardTitle,
@@ -22,7 +24,6 @@ import {
   Copy,
   ExternalLink,
   Eye,
-  Plus,
   QrCode,
   ShieldCheck,
   Timer,
@@ -41,7 +42,9 @@ interface AdminOverview {
   };
   metrics: {
     activeOrdersCount: number;
-    totalRevenue: number;
+    /** Bills paid today (Dhaka time), in poisha */
+    todayRevenuePoisha: number;
+    todayBills: number;
     outOfStockCount: number;
     activeSessionsCount: number;
   };
@@ -56,18 +59,7 @@ interface AdminOverview {
     otp: string | null;
     totalOrders: number;
   }>;
-  menuItems: Array<{
-    id: string;
-    name: string;
-    category: string;
-    price: number;
-    emoji: string;
-    prepType: string;
-    basePrepMinutes: number;
-    station: string;
-    stockQuantity: number | null;
-    isAvailable: boolean;
-  }>;
+  menuItems: AdminMenuItem[];
   todayScores: Array<{
     id: string;
     tableNumber: string;
@@ -86,14 +78,6 @@ export function AdminDashboardClient() {
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const [copiedSlug, setCopiedSlug] = useState<string | null>(null);
 
-  // Add menu item form
-  const [newName, setNewName] = useState("");
-  const [newCategory, setNewCategory] = useState("Quick Bites");
-  const [newPrice, setNewPrice] = useState("8.50");
-  const [newPrepType, setNewPrepType] = useState<"PRE_COOKED" | "COOK_ON_DEMAND">("COOK_ON_DEMAND");
-  const [newPrepMin, setNewPrepMin] = useState("9");
-  const [newStation, setNewStation] = useState<"MAIN_KITCHEN" | "GRILL" | "FRYER" | "BEVERAGE">("MAIN_KITCHEN");
-  const [newStock, setNewStock] = useState("10");
 
   const loadData = useCallback(async () => {
     const res = await fetch("/api/admin/overview");
@@ -130,18 +114,6 @@ export function AdminDashboardClient() {
     return () => clearTimeout(t);
   }, [loadData]);
 
-  const updateStock = async (
-    itemId: string,
-    payload: { isAvailable?: boolean; stockQuantity?: number | null }
-  ) => {
-    await fetch(`/api/admin/menu/${itemId}/stock`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    loadData();
-  };
-
   const saveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     setSavingSettings(true);
@@ -160,26 +132,6 @@ export function AdminDashboardClient() {
     } finally {
       setSavingSettings(false);
     }
-  };
-
-  const addMenuItem = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newName.trim()) return;
-    await fetch("/api/admin/menu", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        name: newName,
-        category: newCategory,
-        price: Number(newPrice),
-        prepType: newPrepType,
-        basePrepMinutes: Number(newPrepMin),
-        station: newStation,
-        stockQuantity: newStock.trim() === "" ? null : Number(newStock),
-      }),
-    });
-    setNewName("");
-    loadData();
   };
 
   if (!data) {
@@ -219,7 +171,7 @@ export function AdminDashboardClient() {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <StatTile label="Open orders" value={data.metrics.activeOrdersCount} Icon={Activity} tone={data.metrics.activeOrdersCount > 0 ? "mustard" : "ink"} />
         <StatTile label="Guests signed in" value={data.metrics.activeSessionsCount} Icon={ShieldCheck} />
-        <StatTile label="Recent revenue" value={`$${data.metrics.totalRevenue.toFixed(2)}`} Icon={Utensils} />
+        <StatTile label="Paid today" value={formatTaka(data.metrics.todayRevenuePoisha)} Icon={Utensils} />
         <StatTile label="86'd items" value={data.metrics.outOfStockCount} Icon={ShieldOff} tone={data.metrics.outOfStockCount > 0 ? "tomato" : "ink"} />
       </div>
 
@@ -278,127 +230,7 @@ export function AdminDashboardClient() {
         </div>
       </Card>
 
-      {/* Menu & stock */}
-      <Card id="menu-admin" className="scroll-mt-24">
-        <CardTitle Icon={Utensils} title="Menu & stock" aside={`${data.menuItems.length} dishes`} />
-
-        <form onSubmit={addMenuItem} className="rounded-2xl bg-cream border-2 border-dashed border-ink/20 p-4 mb-5">
-          <div className="font-mono-num text-[10px] uppercase tracking-[0.2em] text-ink/55 mb-3">Add a dish</div>
-          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
-            <input
-              type="text"
-              placeholder="Dish name"
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              required
-              aria-label="Dish name"
-              className={`${field} col-span-2`}
-            />
-            <input
-              type="text"
-              placeholder="Category"
-              value={newCategory}
-              onChange={(e) => setNewCategory(e.target.value)}
-              aria-label="Category"
-              className={field}
-            />
-            <input
-              type="number"
-              step="0.25"
-              placeholder="Price"
-              value={newPrice}
-              onChange={(e) => setNewPrice(e.target.value)}
-              aria-label="Price"
-              className={`${field} font-mono-num`}
-            />
-            <select
-              value={newPrepType}
-              onChange={(e) => setNewPrepType(e.target.value as "PRE_COOKED" | "COOK_ON_DEMAND")}
-              aria-label="How it's made"
-              className={field}
-            >
-              <option value="COOK_ON_DEMAND">Cooked to order</option>
-              <option value="PRE_COOKED">Ready-made</option>
-            </select>
-            <select
-              value={newStation}
-              onChange={(e) => setNewStation(e.target.value as "MAIN_KITCHEN" | "GRILL" | "FRYER" | "BEVERAGE")}
-              aria-label="Station"
-              className={field}
-            >
-              <option value="MAIN_KITCHEN">Main kitchen</option>
-              <option value="GRILL">Grill</option>
-              <option value="FRYER">Fryer</option>
-              <option value="BEVERAGE">Beverage</option>
-            </select>
-            <div className="flex gap-2">
-              <input
-                type="number"
-                placeholder="Min"
-                value={newPrepMin}
-                onChange={(e) => setNewPrepMin(e.target.value)}
-                aria-label="Prep minutes"
-                title="Prep minutes"
-                className={`${field} font-mono-num px-2`}
-              />
-              <input
-                type="number"
-                placeholder="Stock"
-                value={newStock}
-                onChange={(e) => setNewStock(e.target.value)}
-                aria-label="Stock (blank for unlimited)"
-                title="Leave blank for unlimited"
-                className={`${field} font-mono-num px-2`}
-              />
-            </div>
-            <button type="submit" className={`${btn.primary} col-span-2 sm:col-span-1`}>
-              <Plus className="w-4 h-4" /> Add
-            </button>
-          </div>
-        </form>
-
-        <ul className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-x-6 divide-y divide-ink/10 md:divide-y-0">
-          {data.menuItems.map((item) => (
-            <li key={item.id} className="py-3 md:border-b md:border-ink/10 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3 min-w-0">
-                <span className={`text-2xl ${item.isAvailable ? "" : "grayscale opacity-50"}`} aria-hidden>
-                  {item.emoji}
-                </span>
-                <div className="min-w-0">
-                  <div className="font-condensed uppercase text-base leading-tight tracking-wide truncate">{item.name}</div>
-                  <div className="font-mono-num text-[10px] uppercase tracking-wider text-ink/55">
-                    ${item.price.toFixed(2)} · {item.prepType === "PRE_COOKED" ? "ready-made" : "to order"} ·{" "}
-                    {item.basePrepMinutes}m
-                  </div>
-                </div>
-              </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                {item.stockQuantity !== null && (
-                  <button
-                    type="button"
-                    onClick={() => updateStock(item.id, { stockQuantity: (item.stockQuantity ?? 0) + 5 })}
-                    title="Restock +5"
-                    className="px-2 py-1 rounded-lg bg-ink/[0.06] font-mono-num text-[10px] font-bold hover:bg-ink hover:text-cream transition-colors"
-                  >
-                    {item.stockQuantity} <span className="opacity-60">+5</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={item.isAvailable}
-                  onClick={() => updateStock(item.id, { isAvailable: !item.isAvailable })}
-                  className={`w-16 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-colors ${
-                    item.isAvailable ? "bg-emerald-400 text-cream" : "bg-tomato text-cream"
-                  }`}
-                >
-                  {item.isAvailable ? "On" : "86'd"}
-                </button>
-              </div>
-            </li>
-          ))}
-        </ul>
-      </Card>
+      <MenuAdminCard items={data.menuItems} onChanged={() => void loadData()} />
 
       <div id="staff" className="scroll-mt-24">
         <StaffAccountsPanel />

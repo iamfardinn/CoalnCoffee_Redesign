@@ -21,34 +21,17 @@ import { SlidingNumber } from "@/components/ui/text-effects";
 import { useTableHeartbeat } from "@/lib/useTableHeartbeat";
 import { useCartStore } from "@/store/useCartStore";
 import { OrderProgress, orderStatusLine } from "@/components/customer/OrderProgress";
+import type { OrderDto } from "@/lib/orderDto";
+import type { OrderStatus } from "@/lib/orderStatus";
+import { formatTaka } from "@/lib/money";
 
-interface OrderItemDTO {
-  id: string;
-  itemName: string;
-  quantity: number;
-  unitPrice: number;
-  station: string;
-  prepType: string;
-}
+type OrderDTO = Omit<OrderDto, "status"> & {
+  status: OrderStatus;
+  restaurant?: { name: string; rushMode: boolean };
+};
 
-interface OrderDTO {
-  id: string;
-  orderNumber: number;
-  status: "PENDING" | "CONFIRMED" | "PREPARING" | "READY" | "SERVED" | "CANCELLED";
-  estimatedMinutes: number;
-  estimatedReadyAt: string;
-  totalAmount: number;
-  notes: string | null;
-  guestAlias: string | null;
-  tableNumber: string;
-  qrSlug: string;
-  createdAt: string;
-  items: OrderItemDTO[];
-  restaurant?: {
-    name: string;
-    rushMode: boolean;
-  };
-}
+/** A full reload is only a fallback: the live stream normally brings every change. */
+const POLL_MS = 30_000;
 
 
 export function OrderWaitingClient({
@@ -92,7 +75,7 @@ export function OrderWaitingClient({
     };
 
     syncOrder();
-    const pollId = setInterval(syncOrder, 8000);
+    const pollId = setInterval(syncOrder, POLL_MS);
     return () => clearInterval(pollId);
   }, [orderId, soundEnabled]);
 
@@ -116,7 +99,7 @@ export function OrderWaitingClient({
     es.onerror = () => setSseConnected(false);
 
     const handleStatusChange = (
-      status: OrderDTO["status"],
+      status: OrderStatus,
       estimatedReadyAt: string,
       estimatedMinutes: number
     ) => {
@@ -348,7 +331,7 @@ export function OrderWaitingClient({
               <span className="text-left">
                 <span className="block font-display text-xl leading-none">Your order</span>
                 <span className="block font-mono-num text-[11px] text-ink/55 mt-1">
-                  {itemCount} item{itemCount === 1 ? "" : "s"} · ${order.totalAmount.toFixed(2)}
+                  {itemCount} item{itemCount === 1 ? "" : "s"} · {formatTaka(order.totalPoisha)}
                 </span>
               </span>
             </span>
@@ -371,7 +354,7 @@ export function OrderWaitingClient({
                         </span>
                         {item.itemName}
                       </span>
-                      <span className="font-mono-num font-bold">${(item.unitPrice * item.quantity).toFixed(2)}</span>
+                      <span className="font-mono-num font-bold">{formatTaka(item.unitPricePoisha * item.quantity)}</span>
                     </li>
                   ))}
                 </ul>
@@ -382,7 +365,7 @@ export function OrderWaitingClient({
                 )}
                 <div className="mx-5 mb-4 pt-3 border-t-2 border-ink flex items-end justify-between">
                   <span className="font-mono-num text-[10px] uppercase tracking-[0.2em] text-ink/55">Total</span>
-                  <span className="font-display text-3xl leading-none">${order.totalAmount.toFixed(2)}</span>
+                  <span className="font-display text-3xl leading-none">{formatTaka(order.totalPoisha)}</span>
                 </div>
               </motion.div>
             )}

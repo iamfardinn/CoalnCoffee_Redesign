@@ -29,6 +29,10 @@ class MemoryStore {
     });
   }
 
+  async del(key: string): Promise<void> {
+    this.kv.delete(key);
+  }
+
   async incrWithExpiry(key: string, ttlSeconds: number): Promise<number> {
     this.cleanupKey(key);
     const existing = this.kv.get(key);
@@ -82,9 +86,27 @@ const globalForStore = globalThis as unknown as {
 const memStore = globalForStore.__cafeMemStore ?? new MemoryStore();
 globalForStore.__cafeMemStore = memStore;
 
+let warnedAboutFallback = false;
+
+/**
+ * Rate limits and code locks fall back to this process's memory when Redis is
+ * missing or down. That's fine for one dev server, but limits then reset on
+ * every restart and differ between processes, so say so once in the log.
+ */
+function noteFallback(reason: string) {
+  if (warnedAboutFallback) return;
+  warnedAboutFallback = true;
+  console.warn(
+    `[store] ${reason}: rate limits and table-code locks are kept in memory, so they reset on restart and are not shared between processes.`
+  );
+}
+
 function getRedisClient(): Redis | null {
   const url = process.env.REDIS_URL?.trim();
-  if (!url) return null;
+  if (!url) {
+    if (process.env.NODE_ENV === "production") noteFallback("REDIS_URL is not set");
+    return null;
+  }
   if (globalForStore.__cafeRedisClient !== undefined) {
     return globalForStore.__cafeRedisClient;
   }
@@ -94,13 +116,12 @@ function getRedisClient(): Redis | null {
       enableReadyCheck: false,
       lazyConnect: true,
     });
-    client.on("error", () => {
-      // Fall back silently to memory store when local Redis isn't running
-    });
+    client.on("error", () => noteFallback("Redis is unreachable"));
     globalForStore.__cafeRedisClient = client;
     return client;
   } catch {
     globalForStore.__cafeRedisClient = null;
+    noteFallback("Redis client could not start");
     return null;
   }
 }
@@ -112,7 +133,7 @@ export const store = {
       try {
         return await redis.get(key);
       } catch {
-        // fallback
+        noteFallback("Redis is unreachable");
       }
     }
     return memStore.get(key);
@@ -129,23 +150,39 @@ export const store = {
         }
         return;
       } catch {
-        // fallback
+        noteFallback("Redis is unreachable");
       }
     }
     await memStore.set(key, value, ttlSeconds);
   },
 
+  async del(key: string): Promise<void> {
+    const redis = getRedisClient();
+    if (redis) {
+      try {
+        await redis.del(key);
+        return;
+      } catch {
+        noteFallback("Redis is unreachable");
+      }
+    }
+    await memStore.del(key);
+  },
+
+  /**
+   * Add 1 and return the new count. The key gets its expiry in the same atomic
+   * step it is created (SET NX EX, then INCR inside MULTI), so a crash can never
+   * leave a counter that lives forever and locks someone out for good.
+   */
   async incrWithExpiry(key: string, ttlSeconds: number): Promise<number> {
     const redis = getRedisClient();
     if (redis) {
       try {
-        const count = await redis.incr(key);
-        if (count === 1) {
-          await redis.expire(key, ttlSeconds);
-        }
-        return count;
+        const result = await redis.multi().set(key, "0", "EX", ttlSeconds, "NX").incr(key).exec();
+        const incr = result?.[1];
+        if (incr && !incr[0]) return Number(incr[1]);
       } catch {
-        // fallback
+        noteFallback("Redis is unreachable");
       }
     }
     return memStore.incrWithExpiry(key, ttlSeconds);
@@ -155,11 +192,10 @@ export const store = {
     const redis = getRedisClient();
     if (redis) {
       try {
-        await redis.zadd(key, "GT", score, member);
-        await redis.expire(key, ttlSeconds);
+        await redis.multi().zadd(key, "GT", score, member).expire(key, ttlSeconds).exec();
         return;
       } catch {
-        // fallback
+        noteFallback("Redis is unreachable");
       }
     }
     await memStore.zaddMax(key, member, score, ttlSeconds);
@@ -176,7 +212,7 @@ export const store = {
         }
         return out;
       } catch {
-        // fallback
+        noteFallback("Redis is unreachable");
       }
     }
     return memStore.zrevrangeWithScores(key, limit);

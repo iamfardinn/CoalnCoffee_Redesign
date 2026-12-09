@@ -4,21 +4,17 @@ import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { ArrowRight, Phone, User } from "lucide-react";
 import { Wordmark } from "@/components/brand/Brand";
+import { isValidBdPhone } from "@/lib/phone";
 
 export interface GuestProfile {
   guestName: string;
   guestPhone: string;
 }
 
-const GUEST_KEY = "bb_guest_v1";
+const GUEST_KEY = "cc_guest_v2";
 
-/** 7–15 digits, optionally starting with +, spaces and dashes allowed (same rule as the server). */
-export function isValidPhone(raw: string): boolean {
-  const trimmed = raw.trim();
-  if (!/^\+?[0-9\s-]+$/.test(trimmed)) return false;
-  const digits = trimmed.replace(/\D/g, "");
-  return digits.length >= 7 && digits.length <= 15;
-}
+/** Bangladeshi mobile number; the same check runs on the server. */
+const isValidPhone = isValidBdPhone;
 
 /** The name and number this phone gave last time, if any. */
 export function readSavedGuest(): GuestProfile | null {
@@ -84,7 +80,7 @@ export function GuestDetails({
     const guestName = name.trim().replace(/\s+/g, " ");
     if (!guestName) return setError({ message: "Please tell us your name.", field: "name" });
     if (!isValidPhone(phone)) {
-      return setError({ message: "Please enter a valid phone number (7 to 15 digits).", field: "phone" });
+      return setError({ message: "Please enter a Bangladeshi mobile number, like 01712-345678.", field: "phone" });
     }
     setError(null);
     setBusy(true);

@@ -1,8 +1,13 @@
 import { NextResponse } from "next/server";
+import { connection } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { ORDER_DTO_INCLUDE, toOrderDto } from "@/lib/orderDto";
 import { getSessionFromCookies } from "@/lib/security";
 
+/** This phone's own orders at its table. */
 export async function GET() {
+  // Per-request only: never prerendered at build time
+  await connection();
   try {
     const { session, reason } = await getSessionFromCookies();
     if (!session) {
@@ -12,24 +17,10 @@ export async function GET() {
     const orders = await prisma.order.findMany({
       where: { sessionId: session.id },
       orderBy: { createdAt: "desc" },
-      include: {
-        items: true,
-      },
+      include: ORDER_DTO_INCLUDE,
     });
 
-    return NextResponse.json({
-      orders: orders.map((o) => ({
-        id: o.id,
-        orderNumber: o.orderNumber,
-        status: o.status,
-        estimatedMinutes: o.estimatedMinutes,
-        estimatedReadyAt: o.estimatedReadyAt.toISOString(),
-        totalAmount: o.totalAmount,
-        createdAt: o.createdAt.toISOString(),
-        itemCount: o.items.reduce((s, i) => s + i.quantity, 0),
-        items: o.items,
-      })),
-    });
+    return NextResponse.json({ orders: orders.map(toOrderDto) });
   } catch (error) {
     console.error("GET /api/sessions/orders error:", error);
     return NextResponse.json({ error: "Failed to load table orders." }, { status: 500 });

@@ -5,6 +5,8 @@ import Image from "next/image";
 import { AnimatePresence, motion } from "framer-motion";
 import { ArrowRight, Minus, Plus, ShoppingBag } from "lucide-react";
 import type { CartItem } from "@/store/useCartStore";
+import { formatTaka } from "@/lib/money";
+import { dishName, useLang } from "@/lib/i18n";
 import { BASKET_LANDED_EVENT, pendingFlights } from "@/lib/flyToBasket";
 
 /**
@@ -55,12 +57,13 @@ function useLandedCount(count: number) {
 
 export function BasketButton({
   items,
-  total,
+  totalPoisha,
   label,
   onOpen,
 }: {
   items: CartItem[];
-  total: number;
+  /** Basket total in poisha */
+  totalPoisha: number;
   label: string;
   onOpen: () => void;
 }) {
@@ -79,7 +82,7 @@ export function BasketButton({
       transition={{ type: "spring", stiffness: 380, damping: 30 }}
       whileTap={{ scale: 0.98 }}
       onClick={onOpen}
-      aria-label={`${label}: ${count} item${count === 1 ? "" : "s"}, $${total.toFixed(2)}`}
+      aria-label={`${label}: ${count} item${count === 1 ? "" : "s"}, ${formatTaka(totalPoisha)}`}
       className="pointer-events-auto w-full h-16 rounded-[22px] bg-ink text-cream pl-3 pr-2 flex items-center gap-3 border border-cream/10 shadow-[0_20px_44px_-16px_rgba(29,19,15,0.95)]"
     >
       {/* Photos of what's inside */}
@@ -103,7 +106,7 @@ export function BasketButton({
       <span className="flex-1 min-w-0 text-left">
         <span className="block font-condensed uppercase text-lg leading-none tracking-wide">{label}</span>
         <span className="block mt-1 font-mono-num text-[11px] text-cream/60">
-          {count} item{count === 1 ? "" : "s"} · <span className="text-mustard-400 font-bold">${total.toFixed(2)}</span>
+          {count} item{count === 1 ? "" : "s"} · <span className="text-mustard-400 font-bold">{formatTaka(totalPoisha)}</span>
         </span>
       </span>
 
@@ -140,6 +143,7 @@ export function BasketList({
   onIncrement: (menuItemId: string) => void;
   onDecrement: (menuItemId: string) => void;
 }) {
+  const lang = useLang();
   if (items.length === 0) {
     return (
       <div className="py-10 text-center space-y-2">
@@ -174,11 +178,11 @@ export function BasketList({
 
             <span className="flex-1 min-w-0">
               <span className="block font-condensed uppercase text-base leading-tight tracking-wide text-ink line-clamp-2">
-                {ci.name}
+                {dishName(ci, lang)}
               </span>
-              <span className="block font-mono-num text-[11px] text-ink/55">${ci.price.toFixed(2)} each</span>
+              <span className="block font-mono-num text-[11px] text-ink/55">{formatTaka(ci.pricePoisha)} each</span>
               <span className="block font-mono-num font-bold text-sm text-ink mt-0.5">
-                ${(ci.price * ci.quantity).toFixed(2)}
+                {formatTaka(ci.pricePoisha * ci.quantity)}
               </span>
             </span>
 
@@ -222,11 +226,11 @@ export function BasketList({
 }
 
 /** Subtotal row under the basket list. */
-export function BasketTotal({ label = "Total", amount }: { label?: string; amount: number }) {
+export function BasketTotal({ label = "Total", amountPoisha }: { label?: string; amountPoisha: number }) {
   return (
     <div className="flex items-end justify-between border-t-2 border-ink pt-3">
       <span className="font-mono-num text-[11px] uppercase tracking-[0.2em] text-ink/60">{label}</span>
-      <span className="font-condensed text-3xl leading-none text-ink">${amount.toFixed(2)}</span>
+      <span className="font-condensed text-3xl leading-none text-ink">{formatTaka(amountPoisha)}</span>
     </div>
   );
 }

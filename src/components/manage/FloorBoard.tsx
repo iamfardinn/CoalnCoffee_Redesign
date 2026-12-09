@@ -10,11 +10,15 @@ import {
   KeyRound,
   Phone,
   Receipt,
+  ShieldAlert,
   Timer,
   UserCheck,
   X,
 } from "lucide-react";
 import { sfx } from "@/lib/sound";
+import { formatTaka } from "@/lib/money";
+import { displayBdPhone } from "@/lib/phone";
+import { PAYMENT_METHODS, PAYMENT_METHOD_LABEL, type PaymentMethod } from "@/lib/orderStatus";
 import {
   Card,
   CardTitle,
@@ -34,7 +38,7 @@ interface FloorOrder {
   status: string;
   guestName: string | null;
   guestPhone: string | null;
-  totalAmount: number;
+  totalPoisha: number;
   notes: string | null;
   createdAt: string;
   items: Array<{ id: string; itemName: string; quantity: number }>;
@@ -49,9 +53,15 @@ interface FloorTable {
   booked: boolean;
   otpRotatesAt: string | null;
   phonesSignedIn: number;
-  total: number;
+  /** Wrong table codes entered here in the last 15 minutes */
+  wrongCodes: number;
+  codeWarning: boolean;
+  totalPoisha: number;
   orders: FloorOrder[];
 }
+
+/** Full reload is a fallback only; the live stream triggers reloads as things change. */
+const POLL_MS = 60_000;
 
 const STATUS_LABEL: Record<string, string> = {
   PENDING: "Confirm table",
@@ -80,6 +90,8 @@ export function FloorBoard() {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [live, setLive] = useState(false);
+  /** Table whose bill is being closed: the payment method buttons show */
+  const [closing, setClosing] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -100,14 +112,21 @@ export function FloorBoard() {
 
   useEffect(() => {
     const first = setTimeout(() => void load(), 0);
-    const poll = setInterval(() => void load(), 20_000);
+    const poll = setInterval(() => void load(), POLL_MS);
     const tick = setInterval(() => setNowMs(Date.now()), 15_000);
+    // Several events often arrive together (order + table): reload once for the burst
+    let pending: ReturnType<typeof setTimeout> | null = null;
+    const reloadSoon = () => {
+      if (pending) clearTimeout(pending);
+      pending = setTimeout(() => void load(), 250);
+    };
     const es = new EventSource("/api/kitchen/stream");
     es.onopen = () => setLive(true);
     es.onerror = () => setLive(false);
+    // A new order needs the waiter to confirm the table
     es.addEventListener("order:created", () => {
       sfx.coin(true);
-      void load();
+      reloadSoon();
     });
     es.addEventListener("order:updated", (e) => {
       try {
@@ -115,11 +134,12 @@ export function FloorBoard() {
       } catch {
         // ignore malformed events
       }
-      void load();
+      reloadSoon();
     });
-    es.addEventListener("table:updated", () => void load());
+    es.addEventListener("table:updated", reloadSoon);
     return () => {
       clearTimeout(first);
+      if (pending) clearTimeout(pending);
       clearInterval(poll);
       clearInterval(tick);
       es.close();
@@ -137,30 +157,34 @@ export function FloorBoard() {
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        setError(data.error || "Couldn't update the order.");
+        setError(data.error || `Couldn't update the order (error ${res.status}).`);
       }
       await load();
+    } catch {
+      setError("Couldn't reach the server. Check the connection and try again.");
     } finally {
       setBusy(null);
     }
   };
 
-  const closeBill = async (t: FloorTable) => {
-    if (
-      !window.confirm(
-        `Close Table ${t.tableNumber}'s bill ($${t.total.toFixed(2)})? Guests' phones are signed out and the table gets a new code.`
-      )
-    )
-      return;
+  const closeBill = async (t: FloorTable, method: PaymentMethod) => {
     setBusy(t.id);
     setError(null);
     try {
-      const res = await fetch(`/api/staff/tables/${t.id}/close`, { method: "POST" });
+      const res = await fetch(`/api/staff/tables/${t.id}/close`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ method }),
+      });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        setError(data.error || "Couldn't close the bill.");
+        setError(data.error || `Couldn't close the bill (error ${res.status}).`);
+      } else {
+        setClosing(null);
       }
       await load();
+    } catch {
+      setError("Couldn't reach the server. Check the connection and try again.");
     } finally {
       setBusy(null);
     }
@@ -185,7 +209,7 @@ export function FloorBoard() {
   const bookedCount = tables.filter((t) => t.booked).length;
   const readyCount = queue.filter((q) => q.order.status === "READY").length;
   const newCount = queue.length - readyCount;
-  const openBills = tables.reduce((s, t) => s + (t.booked ? t.total : 0), 0);
+  const openBills = tables.reduce((s, t) => s + (t.booked ? t.totalPoisha : 0), 0);
 
   return (
     <div className="space-y-6">
@@ -203,7 +227,7 @@ export function FloorBoard() {
         <StatTile label="New orders" value={newCount} Icon={BellRing} tone={newCount > 0 ? "mustard" : "ink"} />
         <StatTile label="Food ready" value={readyCount} Icon={Check} tone={readyCount > 0 ? "ready" : "ink"} />
         <StatTile label="Tables booked" value={`${bookedCount}/${tables.length}`} Icon={Armchair} />
-        <StatTile label="Open bills" value={`$${openBills.toFixed(0)}`} Icon={Receipt} />
+        <StatTile label="Open bills" value={formatTaka(openBills)} Icon={Receipt} />
       </div>
 
       {error && <Notice tone="error">{error}</Notice>}
@@ -266,7 +290,7 @@ export function FloorBoard() {
                           href={`tel:${order.guestPhone}`}
                           className="inline-flex items-center gap-1 font-mono-num text-xs text-ink/60 hover:text-tomato"
                         >
-                          <Phone className="w-3 h-3" /> {order.guestPhone}
+                          <Phone className="w-3 h-3" /> {displayBdPhone(order.guestPhone)}
                         </a>
                       )}
                     </div>
@@ -373,7 +397,7 @@ export function FloorBoard() {
                     ))}
                     <div className="pt-2 mt-1 border-t border-ink/10 flex items-end justify-between">
                       <span className="font-mono-num text-[10px] uppercase tracking-[0.2em] text-ink/55">Bill</span>
-                      <span className="font-condensed text-2xl leading-none">${t.total.toFixed(2)}</span>
+                      <span className="font-condensed text-2xl leading-none">{formatTaka(t.totalPoisha)}</span>
                     </div>
                   </div>
                 ) : (
@@ -386,17 +410,52 @@ export function FloorBoard() {
                   </div>
                 )}
 
-                {t.booked && (
+                {t.codeWarning && (
+                  <p className="flex items-start gap-1.5 rounded-xl bg-rose-400/15 px-3 py-2 text-[11px] font-semibold text-rose-500">
+                    <ShieldAlert className="w-3.5 h-3.5 mt-px shrink-0" />
+                    {t.wrongCodes} wrong codes tried here in the last 15 min. Check who is at this table.
+                  </p>
+                )}
+
+                {t.booked && closing !== t.id && (
                   <button
                     type="button"
                     disabled={busy === t.id || open > 0}
-                    onClick={() => void closeBill(t)}
+                    onClick={() => setClosing(t.id)}
                     title={open > 0 ? "Serve or cancel every order first" : undefined}
                     className={`${btn.mustard} mt-auto w-full py-3`}
                   >
                     <Receipt className="w-4 h-4" />
                     {open > 0 ? `${open} order${open === 1 ? "" : "s"} still open` : "Paid · close bill"}
                   </button>
+                )}
+                {t.booked && closing === t.id && (
+                  <div className="mt-auto space-y-2">
+                    <p className="text-[11px] text-ink/65 leading-snug">
+                      How did Table {t.tableNumber} pay {formatTaka(t.totalPoisha)}? Guests&apos; phones are signed
+                      out and the table gets a new code.
+                    </p>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {PAYMENT_METHODS.map((m) => (
+                        <button
+                          key={m}
+                          type="button"
+                          disabled={busy === t.id}
+                          onClick={() => void closeBill(t, m)}
+                          className={`${btn.primary} py-2.5 text-xs`}
+                        >
+                          {PAYMENT_METHOD_LABEL[m]}
+                        </button>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setClosing(null)}
+                      className="w-full text-[11px] font-bold uppercase tracking-wider text-ink/55 hover:text-ink py-1"
+                    >
+                      Not yet
+                    </button>
+                  </div>
                 )}
               </div>
             );

@@ -1,85 +1,42 @@
-import { NextRequest } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { subscribeCafeEvents } from "@/lib/events";
+import { getCookieSessionId } from "@/lib/security";
+import { sseResponse } from "@/lib/sse";
 
-export async function GET(
-  request: NextRequest,
-  context: { params: Promise<{ id: string }> }
-) {
+/** Live updates for one order. Only the phone that placed it may watch it. */
+export async function GET(request: NextRequest, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params;
-  const encoder = new TextEncoder();
+  const sessionId = await getCookieSessionId();
+  const order = sessionId
+    ? await prisma.order.findFirst({
+        where: { id, sessionId },
+        include: { restaurant: { select: { rushMode: true } } },
+      })
+    : null;
+  // Same answer for "not yours" and "doesn't exist", so order ids can't be probed
+  if (!order || !sessionId) return NextResponse.json({ error: "Order not found." }, { status: 404 });
 
-  const stream = new ReadableStream({
-    async start(controller) {
-      let closed = false;
-      const send = (event: string, data: unknown) => {
-        if (closed) return;
-        try {
-          controller.enqueue(
-            encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
-          );
-        } catch {
-          closed = true;
-        }
-      };
-
-      const initialOrder = await prisma.order.findUnique({
-        where: { id },
-        include: {
-          table: true,
-          restaurant: { select: { rushMode: true } },
+  return sseResponse({
+    request,
+    connectionKey: `guest:${sessionId}`,
+    initial: [
+      {
+        event: "snapshot",
+        data: {
+          orderId: order.id,
+          orderNumber: order.orderNumber,
+          status: order.status,
+          estimatedMinutes: order.estimatedMinutes,
+          estimatedReadyAt: order.estimatedReadyAt.toISOString(),
+          rushMode: order.restaurant.rushMode,
+          updatedAt: order.updatedAt.toISOString(),
         },
-      });
-
-      if (!initialOrder) {
-        send("error", { message: "Order not found" });
-        controller.close();
-        return;
-      }
-
-      send("snapshot", {
-        orderId: initialOrder.id,
-        orderNumber: initialOrder.orderNumber,
-        status: initialOrder.status,
-        estimatedMinutes: initialOrder.estimatedMinutes,
-        estimatedReadyAt: initialOrder.estimatedReadyAt.toISOString(),
-        rushMode: initialOrder.restaurant.rushMode,
-        updatedAt: initialOrder.updatedAt.toISOString(),
-      });
-
-      const unsubscribe = subscribeCafeEvents((evt) => {
-        if (evt.type === "order:updated" && evt.orderId === id) {
-          send("order:updated", evt);
-        } else if (
-          evt.type === "kitchen:rush" &&
-          evt.restaurantId === initialOrder.restaurantId
-        ) {
-          send("kitchen:rush", evt);
-        }
-      });
-
-      const heartbeat = setInterval(() => {
-        send("ping", { ts: Date.now() });
-      }, 15000);
-
-      request.signal.addEventListener("abort", () => {
-        closed = true;
-        clearInterval(heartbeat);
-        unsubscribe();
-        try {
-          controller.close();
-        } catch {
-          // already closed
-        }
-      });
-    },
-  });
-
-  return new Response(stream, {
-    headers: {
-      "Content-Type": "text/event-stream",
-      "Cache-Control": "no-cache, no-transform",
-      Connection: "keep-alive",
+      },
+    ],
+    forward: (evt) => {
+      if (evt.type === "order:updated" && evt.orderId === id) return { event: evt.type, data: evt };
+      if (evt.type === "kitchen:rush" && evt.restaurantId === order.restaurantId) return { event: evt.type, data: evt };
+      return null;
     },
   });
 }

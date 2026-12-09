@@ -1,5 +1,4 @@
 import crypto from "node:crypto";
-import { promisify } from "node:util";
 import { cache } from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
@@ -7,6 +6,8 @@ import { NextResponse } from "next/server";
 import { prisma } from "./prisma";
 import { isHttpsRequest, sha256, signSessionToken, verifySignedSessionToken } from "./security";
 import { loginPath, panelAllows, type StaffPanelKey } from "./staffPanels";
+import { STAFF_ROLES, type StaffRole } from "./orderStatus";
+import { hashPassword } from "./password";
 
 /**
  * Staff authentication for the management portal.
@@ -16,12 +17,10 @@ import { loginPath, panelAllows, type StaffPanelKey } from "./staffPanels";
  * cookie-presence redirect).
  */
 
-export const STAFF_COOKIE_NAME = "bb_staff_session";
+export const STAFF_COOKIE_NAME = "cc_staff_session";
 export const STAFF_SESSION_HOURS = 12; // roughly one shift
-export const MIN_PASSWORD_LENGTH = 8;
-
-export const STAFF_ROLES = ["MANAGER", "WAITER", "KITCHEN"] as const;
-export type StaffRole = (typeof STAFF_ROLES)[number];
+export { STAFF_ROLES, type StaffRole } from "./orderStatus";
+export { MIN_PASSWORD_LENGTH, hashPassword, verifyPassword, normalizeUsername } from "./password";
 
 export interface StaffIdentity {
   id: string;
@@ -31,26 +30,6 @@ export interface StaffIdentity {
   restaurantId: string;
 }
 
-const scrypt = promisify(crypto.scrypt) as (
-  password: string,
-  salt: Buffer,
-  keylen: number
-) => Promise<Buffer>;
-
-export async function hashPassword(password: string): Promise<string> {
-  const salt = crypto.randomBytes(16);
-  const hash = await scrypt(password, salt, 64);
-  return `scrypt$${salt.toString("hex")}$${hash.toString("hex")}`;
-}
-
-export async function verifyPassword(password: string, stored: string): Promise<boolean> {
-  const [scheme, saltHex, hashHex] = stored.split("$");
-  if (scheme !== "scrypt" || !saltHex || !hashHex) return false;
-  const expected = Buffer.from(hashHex, "hex");
-  const actual = await scrypt(password, Buffer.from(saltHex, "hex"), expected.length);
-  return actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
-}
-
 /** A hash that never matches, so unknown usernames take as long as wrong passwords. */
 let dummyHashPromise: Promise<string> | null = null;
 export function getDummyPasswordHash(): Promise<string> {
@@ -58,12 +37,32 @@ export function getDummyPasswordHash(): Promise<string> {
   return dummyHashPromise;
 }
 
-export function normalizeUsername(username: string): string {
-  return username.trim().toLowerCase();
-}
-
 export function isStaffRole(value: unknown): value is StaffRole {
   return typeof value === "string" && (STAFF_ROLES as readonly string[]).includes(value);
+}
+
+/**
+ * Who may create the first manager account in the browser (/admin while no
+ * staff accounts exist):
+ *  - "token": SETUP_TOKEN is set, and the form must include it.
+ *  - "open": local development without SETUP_TOKEN.
+ *  - "disabled": production without SETUP_TOKEN. Use `npm run create-manager`
+ *    on the server instead, so nobody on the internet can claim the café.
+ */
+export type SetupPolicy = "token" | "open" | "disabled";
+
+export function setupPolicy(): SetupPolicy {
+  if (process.env.SETUP_TOKEN?.trim()) return "token";
+  return process.env.NODE_ENV === "production" ? "disabled" : "open";
+}
+
+/** Constant-time check of the setup token typed in the browser. */
+export function setupTokenMatches(given: string | undefined): boolean {
+  const expected = process.env.SETUP_TOKEN?.trim();
+  if (!expected || !given) return false;
+  const a = Buffer.from(sha256(given.trim()));
+  const b = Buffer.from(sha256(expected));
+  return crypto.timingSafeEqual(a, b);
 }
 
 /** Start a staff session and put its cookie on the response. */

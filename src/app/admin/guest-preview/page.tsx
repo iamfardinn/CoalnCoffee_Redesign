@@ -5,14 +5,11 @@ import { requireStaffPage } from "@/lib/staffAuth";
 import { CustomerPovStudio } from "@/components/customer/CustomerPovStudio";
 
 async function CustomerPovContent() {
-  await requireStaffPage("admin");
-  const restaurant = await prisma.restaurant.findFirst();
-  const tables = restaurant
-    ? await prisma.table.findMany({
-        where: { restaurantId: restaurant.id, isActive: true },
-        orderBy: { tableNumber: "asc" },
-      })
-    : [];
+  const staff = await requireStaffPage("admin");
+  const tables = await prisma.table.findMany({
+    where: { restaurantId: staff.restaurantId, isActive: true },
+    orderBy: { tableNumber: "asc" },
+  });
 
   return (
     <CustomerPovStudio

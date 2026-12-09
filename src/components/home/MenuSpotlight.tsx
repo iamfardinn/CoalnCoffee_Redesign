@@ -6,6 +6,7 @@ import { AnimatePresence, motion, useReducedMotion, type PanInfo } from "framer-
 import { ChevronLeft, ChevronRight, Clock, Minus, Plus } from "lucide-react";
 import type { MenuCartControls, MenuPreview } from "./CustomerPortalClient";
 import { flyToBasket } from "@/lib/flyToBasket";
+import { formatTaka } from "@/lib/money";
 
 /**
  * The featured-dish showcase at the top of the menu: a giant category word behind,
@@ -203,7 +204,7 @@ export function MenuSpotlight({
             </motion.div>
           </AnimatePresence>
           <span className="absolute -top-2 -right-2 md:top-2 md:-right-6 z-10 w-20 h-20 rounded-full bg-tomato text-cream flex flex-col items-center justify-center rotate-12 shadow-lg">
-            <span className="font-display text-xl leading-none">${current.price.toFixed(2)}</span>
+            <span className="font-display text-lg leading-none">{formatTaka(current.pricePoisha)}</span>
           </span>
         </div>
 

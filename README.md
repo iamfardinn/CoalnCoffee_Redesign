@@ -1,8 +1,8 @@
 # Coal & Coffee
 
-**QR table ordering for a café: guests order from their phone, staff run the floor and the kitchen in real time, and there's a retro arcade to play while the food cooks.**
+**QR table ordering for a café in Dhaka: guests order from their phone, staff run the floor and the kitchen in real time, and there's a retro arcade to play while the food cooks.**
 
-Guests scan the QR code on their table, browse the menu with a live estimate of how long each dish will take, and place their order with a 4-digit table code the waiter gives them. The order goes to the waiter to confirm, then to the kitchen display, and back to the guest's phone as a live countdown. Managers look after tables, QR codes, menu, stock and staff accounts from an admin panel.
+Guests scan the QR code on their table, browse the menu (in English or বাংলা) with a live estimate of how long each dish will take, and place their order with a 4-digit table code the waiter gives them. The order goes to the waiter to confirm, then to the kitchen display (and its ticket printer), and back to the guest's phone as a live countdown. Prices are in taka. Managers look after tables, QR codes, menu, stock, staff accounts and the day's takings from an admin panel.
 
 Built with **Next.js 16 (App Router)**, **React 19**, **TypeScript**, **Prisma**, **Tailwind CSS 4** and **Server-Sent Events**.
 
@@ -17,31 +17,35 @@ Built with **Next.js 16 (App Router)**, **React 19**, **TypeScript**, **Prisma**
 - [Tech stack](#tech-stack)
 - [Getting started](#getting-started)
 - [Configuration](#configuration)
+- [Running on PostgreSQL](#running-on-postgresql)
+- [Testing](#testing)
 - [Project structure](#project-structure)
 - [Scripts](#scripts)
 - [Deployment notes](#deployment-notes)
+- [Not built yet](#not-built-yet)
 
 ---
 
 ## Features
 
 ### For guests
-- **Scan to order:** each table has its own QR code, so there's no app to install and no account to create.
+- **Scan to order:** each table has its own QR code with a random link, so there's no app to install and no account to create. A Bangladeshi mobile number (01XXXXXXXXX) identifies the phone.
+- **English or বাংলা:** one tap switches the menu and ordering screens; dishes can have a Bangla name.
 - **Live ETAs:** every dish shows a time estimate that reacts to how busy each kitchen station is right now.
 - **Table code check:** the first order needs the 4-digit code the waiter reads out, which proves the guest is really at that table.
 - **Live order tracking:** a countdown on the phone updates the moment the kitchen starts, finishes or adjusts the order.
-- **Retro arcade:** Snake, Brick Breaker, Space Invaders, Night Grind and Rickshaw Rush, with a daily leaderboard across tables.
+- **Retro arcade:** Snake, Brick Breaker, Space Invaders, Night Grind and Rickshaw Rush, with a daily leaderboard (Dhaka time).
 
 ### For staff
-- **Floor panel (`/waiter`):** table codes to read out, new orders to confirm, ready food to serve, and bills to close.
-- **Kitchen display (`/kitchen`):** incoming orders by station (main kitchen, grill, fryer, beverage), start/ready buttons, ETA adjustments, rush mode and quick 86 / restock.
-- **Admin panel (`/admin`):** tables and printable QR codes, menu and stock, staff accounts with roles, table-code settings, revenue and the arcade leaderboard.
+- **Floor panel (`/waiter`):** table codes to read out, new orders to confirm, ready food to serve, and bills to close as cash, card or bKash. A warning shows when someone keeps typing wrong codes at a table.
+- **Kitchen display (`/kitchen`):** confirmed orders by station (main kitchen, grill, fryer, beverage), start/ready buttons, ETA adjustments, rush mode, quick 86 / restock, and 80 mm kitchen tickets (print one, or auto-print each new order).
+- **Admin panel (`/admin`):** tables and printable QR codes, menu and stock in taka, staff accounts with roles, table-code settings, today's paid takings and the arcade leaderboard.
 
 ---
 
 ## Architecture
 
-One Next.js app serves the guest site, the three staff panels and the JSON/SSE API. Prisma talks to the database, and an in-process event bus pushes changes out to every open screen over Server-Sent Events.
+One Next.js app serves the guest site, the three staff panels and the JSON/SSE API. Prisma talks to the database. Changes are published as events (through Redis pub/sub when Redis is set up) and pushed out to the open screens over Server-Sent Events. Each screen only receives the events it is allowed to see.
 
 ```mermaid
 flowchart LR
@@ -54,15 +58,15 @@ flowchart LR
 
     subgraph App["Next.js 16 app (Node.js runtime)"]
         P["proxy.ts<br/>staff route gate"]
-        UI["App Router pages<br/>React 19 + TanStack Query + Zustand"]
+        UI["App Router pages<br/>React 19 + Zustand"]
         API["Route handlers<br/>/api/*  (Zod-validated)"]
         LIB["Domain logic<br/>tableFlow · eta · staffAuth · security"]
-        BUS(("Event bus<br/>Node EventEmitter"))
-        SSE["SSE streams<br/>/api/kitchen/stream<br/>/api/orders/[id]/stream"]
+        BUS(("Event bus<br/>local or Redis pub/sub"))
+        SSE["SSE streams<br/>kitchen · guest session · order"]
     end
 
     DB[("Database<br/>SQLite (dev) / PostgreSQL")]
-    KV[("Redis<br/>rate limits · leaderboard<br/>in-memory fallback")]
+    KV[("Redis<br/>rate limits · code locks · leaderboard<br/>in-memory fallback")]
 
     G & W & K & A --> P --> UI
     UI -- fetch --> API
@@ -78,15 +82,16 @@ flowchart LR
 
 | Layer | Where | What it does |
 |---|---|---|
-| Route gate | `src/proxy.ts` | Fast first check that sends anyone without a staff cookie to that panel's sign-in page. Every page and API still checks the session and role on the server. |
-| Pages | `src/app/**` | Guest table page and order tracker, the three staff panels, and their sign-in pages. |
+| Route gate | `src/proxy.ts` | Fast first check that sends anyone without a staff cookie to that panel's sign-in page. Every page and API still checks the session, role and café on the server. |
+| Pages | `src/app/**` | Guest table page and order tracker, the three staff panels, their sign-in pages, and the printable kitchen ticket. |
 | API | `src/app/api/**` | Route handlers for sessions, menu, orders, ETAs, staff actions, admin settings and arcade scores. Inputs are validated with Zod. |
-| Table and order rules | `src/lib/tableFlow.ts` | Table codes, booking, bill closing, and which role can move an order to which status. |
+| Table and order rules | `src/lib/tableFlow.ts`, `src/lib/orderStatus.ts` | Table codes and lockouts, booking, bill closing with payments, and which role can move an order to which status. |
 | ETA engine | `src/lib/eta.ts` | Works out each station's current load and turns it into a min–max ETA per dish and per order. |
 | Auth | `src/lib/staffAuth.ts`, `src/lib/security.ts` | Staff sessions with scrypt password hashes, HMAC-signed guest sessions, rate limiting. |
-| Realtime | `src/lib/events.ts` + `*/stream` routes | In-process event bus fanned out to browsers over Server-Sent Events. |
+| Realtime | `src/lib/events.ts`, `src/lib/sse.ts` + `*/stream` routes | Events tagged with café and guest session, filtered per viewer, sent over Server-Sent Events. |
+| Money, phone, time | `src/lib/money.ts`, `phone.ts`, `time.ts` | Taka stored as whole poisha, Bangladeshi phone numbers, Dhaka-time days. |
 | Key-value store | `src/lib/redis.ts` | Redis via ioredis when `REDIS_URL` is set, otherwise an in-memory store with the same interface. |
-| Client state | `src/store/useCartStore.ts`, `src/components/Providers.tsx` | Zustand for the basket and TanStack Query for server data. |
+| Client state | `src/store/useCartStore.ts` | Zustand for the basket and the language choice. |
 
 ### Data model
 
@@ -96,23 +101,26 @@ erDiagram
     Restaurant ||--o{ MenuItem : sells
     Restaurant ||--o{ Order : receives
     Restaurant ||--o{ StaffUser : employs
+    Restaurant ||--o{ Payment : takes
     Restaurant ||--o{ ArcadeScore : records
     StaffUser ||--o{ StaffSession : "signs in with"
+    StaffUser ||--o{ Payment : "closes bill"
     Table ||--o{ TableSession : "guest phones"
     Table ||--o{ Order : "is billed for"
     TableSession ||--o{ Order : places
+    Payment ||--o{ Order : "pays for"
     Order ||--|{ OrderItem : contains
     MenuItem ||--o{ OrderItem : "ordered as"
 ```
 
-The full schema is in [`prisma/schema.prisma`](prisma/schema.prisma) (SQLite) and [`prisma/schema.postgres.prisma`](prisma/schema.postgres.prisma) (PostgreSQL).
+All money is stored as whole **poisha** (৳1 = 100 poisha), so totals never pick up rounding errors. The schema is in [`prisma/schema.prisma`](prisma/schema.prisma); the PostgreSQL copy is generated from it (see [Running on PostgreSQL](#running-on-postgresql)).
 
 ### How ETAs are worked out
 
 1. Each open order adds load to the stations its dishes are cooked on. Confirmed orders count fully, orders already cooking count a bit less.
 2. A dish's ETA is its base prep time plus a queue delay for its station. Cook-to-order dishes feel the queue more than ready-made ones.
 3. Rush mode stretches every ETA by 35%.
-4. An order's ETA follows its slowest dish, plus a small buffer for plating and for large orders.
+4. An order's ETA follows its slowest dish, plus a small buffer for plating and for large orders. It is worked out again when the waiter confirms the order.
 
 ---
 
@@ -131,17 +139,20 @@ stateDiagram-v2
     SERVED --> [*]: bill closed, table gets a new code
 ```
 
-Managers can make every move. When a bill is closed, all its orders are marked paid, the guests' phones are signed out, and the table gets a new code for the next guests.
+Managers can make every move. A cancelled order's portions go back into stock. A bill can only be closed when every order on the table is served or cancelled: the served orders are marked paid with one **Payment** record (amount, cash/card/bKash, and who took it), the guests' phones are signed out, and the table gets a new code for the next guests. All of this happens in one database transaction.
 
 ---
 
 ## Security model
 
-- **Table codes:** every table has a 4-digit code that only staff can see. Entering it with the first order books the table. A free table that sits unused gets a new code after the manager's idle window (10 minutes by default), so a code that was handed out but never used stops working. Wrong guesses are counted per table and locked out after too many.
-- **Guest sessions:** a random token in an `httpOnly`, `SameSite=Strict` cookie, signed with HMAC-SHA256. Only its SHA-256 hash is stored. Sessions last one visit and end when the bill is closed.
-- **Staff accounts:** passwords are hashed with scrypt and a random salt. Sessions are stored server-side and checked for role on every request. Turning off an account or resetting its password signs it out everywhere.
-- **First-run setup:** the first manager account can only be created while no staff accounts exist.
-- **Rate limits:** on session start, ordering, sign-in and setup, shared through Redis when it's configured.
+- **Table codes:** every table has a 4-digit code that only staff can see. Entering it with the first order books the table. A free table that sits unused gets a new code after the manager's idle window (10 minutes by default).
+- **Code guessing:** each try is counted *before* it is checked, so tries sent at the same moment can't slip past the limit. A phone gets 3 tries; the third wrong one signs that phone out. There is also a cap per network, and the floor panel warns the waiter after repeated wrong codes at a table.
+- **Guest sessions:** a random token in an `httpOnly`, `SameSite=Strict` cookie, signed with HMAC-SHA256. Only its SHA-256 hash is stored. A session ends when the bill is closed or after 45 minutes with the page closed. A guest can only read and follow their own orders.
+- **Staff accounts:** passwords are hashed with scrypt and a random salt. Sessions are stored server-side and checked for role and café on every request. Turning off an account or resetting its password signs it out everywhere. Sign-in tries are limited per name and network.
+- **First manager:** created with `npm run create-manager` on the server, or in the browser with the `SETUP_TOKEN`. In production, browser setup is switched off unless a token is set.
+- **Prices:** the server always uses the menu price from the database; prices sent by the phone are ignored.
+- **Headers:** Content-Security-Policy, framing blocked for other sites, `nosniff`, a strict referrer policy and a locked-down permissions policy (`next.config.ts`).
+- **Rate limits:** on session start, ordering, code tries, sign-in, setup and arcade scores, shared through Redis when it's configured.
 
 ---
 
@@ -150,12 +161,13 @@ Managers can make every move. When a bill is closed, all its orders are marked p
 | Area | Choice |
 |---|---|
 | Framework | Next.js 16 (App Router, Turbopack, Cache Components) |
-| UI | React 19, Tailwind CSS 4, Framer Motion, Lucide icons |
-| Data fetching and state | TanStack Query, Zustand |
+| UI | React 19, Tailwind CSS 4, Framer Motion, Lucide icons, Hind Siliguri for Bangla |
+| State | Zustand |
 | Validation | Zod |
 | Database | Prisma ORM: SQLite for local development, PostgreSQL for production |
-| Cache and rate limits | Redis (ioredis), with an in-memory fallback |
+| Cache, rate limits, pub/sub | Redis (ioredis), with an in-memory fallback |
 | Realtime | Server-Sent Events |
+| Tests | Vitest |
 | QR codes | `qrcode` |
 
 ---
@@ -181,7 +193,7 @@ npm install
 cp .env.example .env
 ```
 
-Set `SESSION_SECRET` to a long random string. Leave `REDIS_URL` empty to use the built-in in-memory store.
+For local development everything in `.env.example` can stay as it is. Set `SESSION_SECRET` before you put the app anywhere public.
 
 ### 3. Create and seed the database
 
@@ -190,9 +202,17 @@ npx prisma db push
 npm run db:seed
 ```
 
-This creates the café, five tables, twelve menu items and a sample arcade leaderboard.
+This creates the café, five tables (with random QR links, printed at the end), twelve menu items priced in taka and a sample arcade leaderboard.
 
-### 4. Run
+### 4. Create the first manager
+
+```bash
+npm run create-manager -- --username manager --name "Your Name"
+```
+
+It asks for a password (at least 8 characters). In local development you can also create the first manager from the form on `/admin`.
+
+### 5. Run
 
 ```bash
 npm run dev
@@ -205,7 +225,7 @@ npm run dev
 | Waiter floor | http://localhost:3000/waiter |
 | Kitchen display | http://localhost:3000/kitchen |
 
-The first visit to `/admin` asks you to create the manager account. Add waiter and kitchen accounts from **Admin → Staff accounts**.
+Add waiter and kitchen accounts from **Admin → Staff accounts**. The table QR links are in **Admin → Tables & QR**.
 
 ### Testing on a phone
 
@@ -217,6 +237,10 @@ cloudflared tunnel --url http://localhost:3000
 
 The dev server already accepts `*.trycloudflare.com` origins (see `next.config.ts`). Open the admin panel through the tunnel link so the table QR codes point at it.
 
+### Kitchen ticket printer
+
+Each ticket on the kitchen display has **Print ticket**, and **Auto-print tickets** prints every order as soon as a waiter confirms it. Tickets are laid out for 80 mm thermal paper. To print without the dialog, start the kitchen browser with Chrome's `--kiosk-printing` flag and set the thermal printer as the default.
+
 ---
 
 ## Configuration
@@ -224,22 +248,52 @@ The dev server already accepts `*.trycloudflare.com` origins (see `next.config.t
 | Variable | Required | Description |
 |---|---|---|
 | `DATABASE_URL` | Yes | `file:./dev.db` for SQLite, or a PostgreSQL connection string. |
-| `SESSION_SECRET` | Yes | Secret used to sign guest session cookies. Use 32+ random characters. |
-| `REDIS_URL` | No | Redis connection string. Leave empty to use the in-memory store. |
-| `ALLOWED_CIDRS` | No | Reserved for limiting access to the café network. |
+| `SESSION_SECRET` | In production | Signs guest and staff cookies. 32+ random characters. Production refuses to run sessions without it. |
+| `REDIS_URL` | No | Redis connection string. Needed if you run more than one app process. |
+| `SETUP_TOKEN` | No | Lets the first manager be created in the browser on a live server. |
+| `TRUSTED_IP_HEADER` | No | Header your proxy sets to the real client IP, such as `x-real-ip` or `cf-connecting-ip`. |
 | `NEXT_PUBLIC_APP_NAME` | No | Display name, `Coal & Coffee` by default. |
 
-### Running PostgreSQL and Redis locally
+---
+
+## Running on PostgreSQL
+
+`prisma/schema.prisma` is the one schema to edit. The PostgreSQL copy is generated from it:
 
 ```bash
-docker compose up -d
+docker compose up -d          # PostgreSQL and Redis, on 127.0.0.1 only
+npm run db:pg-schema          # writes prisma/postgres/schema.prisma
 ```
 
-Then point `DATABASE_URL` at `postgresql://cafe:cafepass@localhost:5432/cafe_db?schema=public`, set `REDIS_URL=redis://localhost:6379`, and use the PostgreSQL schema:
+Point `DATABASE_URL` at `postgresql://cafe:cafepass@localhost:5432/cafe_db?schema=public` and set `REDIS_URL=redis://localhost:6379`. Create the migrations once against your development database:
 
 ```bash
-npx prisma db push --schema prisma/schema.postgres.prisma
+npx prisma migrate dev --schema prisma/postgres/schema.prisma --name init
 ```
+
+Commit `prisma/postgres/migrations/`. On the server, apply them with:
+
+```bash
+npm run db:deploy:pg
+```
+
+---
+
+## Testing
+
+```bash
+npm test
+```
+
+The tests run against their own throwaway database (`prisma/test.db`) and never touch `dev.db`. They cover:
+
+- ETAs, taka formatting, Bangladeshi phone numbers and Dhaka-time days
+- every role × status move an order can make
+- the server ignoring prices sent by the phone, stock limits, retried checkouts and parallel order numbers
+- table codes: 3 wrong tries lock out only that phone, and parallel guesses can't get past the limit
+- cancel restocks, and a bill never pays an order that wasn't served
+
+Also run `npm run typecheck`, `npm run lint` and `npm run build`.
 
 ---
 
@@ -247,23 +301,28 @@ npx prisma db push --schema prisma/schema.postgres.prisma
 
 ```
 prisma/
-  schema.prisma            SQLite schema (default)
-  schema.postgres.prisma   PostgreSQL schema
+  schema.prisma            The schema (SQLite, used locally)
+  postgres/schema.prisma   Generated PostgreSQL copy (npm run db:pg-schema)
   seed.ts                  Demo café, tables, menu and leaderboard
+scripts/
+  create-manager.ts        Create or reset a manager account from the server
+  gen-postgres-schema.mjs  Makes the PostgreSQL schema
 public/                    Manifest, icons and hero videos
 src/
-  proxy.ts                 Staff route gate and old /manage redirects
+  proxy.ts                 Staff route gate
   app/
     page.tsx               Guest landing page
     t/[qrSlug]/            Table page and live order tracker
     admin/ waiter/ kitchen/  Staff panels, each with its own /login
+    kitchen/ticket/[id]/   80 mm kitchen ticket
     api/                   Route handlers (sessions, menu, orders, staff, admin, arcade, SSE)
   components/
     customer/ home/        Guest ordering UI
     admin/ manage/ kitchen/  Staff UI
     arcade/                The five arcade games and the hub
-  lib/                     Domain logic: tableFlow, eta, staffAuth, security, events, redis
+  lib/                     Domain logic: tableFlow, orderStatus, eta, money, phone, time, i18n, auth, events
   store/                   Zustand basket store
+tests/                     Vitest tests
 ```
 
 ---
@@ -276,15 +335,32 @@ src/
 | `npm run build` | Production build |
 | `npm run start` | Serve the production build |
 | `npm run lint` | Run ESLint |
+| `npm run typecheck` | Run the TypeScript compiler |
+| `npm test` | Run the tests once (`npm run test:watch` to keep them running) |
 | `npm run db:push` | Sync the Prisma schema to the database |
 | `npm run db:seed` | Seed demo data |
 | `npm run db:studio` | Open Prisma Studio |
+| `npm run db:pg-schema` | Generate the PostgreSQL schema |
+| `npm run db:deploy:pg` | Apply PostgreSQL migrations on a server |
+| `npm run create-manager` | Create or reset a manager account |
 
 ---
 
 ## Deployment notes
 
 - **Use PostgreSQL in production.** SQLite is meant for local development.
-- **Set a strong `SESSION_SECRET`.** Without one the app falls back to a built-in development key.
-- **Run a single instance, or replace the event bus.** Live updates use an in-process `EventEmitter`, so SSE clients only hear about changes made on the same server. To scale out, swap `src/lib/events.ts` for Redis pub/sub or similar. Rate limits already work across instances once `REDIS_URL` is set.
+- **Set `SESSION_SECRET`.** Production won't sign anyone in without it.
+- **Set `REDIS_URL` for more than one process.** Live updates, rate limits and code locks are then shared through Redis. Without Redis, run a single app process.
+- **Set `TRUSTED_IP_HEADER`** to the header your proxy or Cloudflare sets, so rate limits see the real guest IP.
 - **Serve over HTTPS.** Session cookies are marked `Secure` automatically when the request arrives over HTTPS (including behind a proxy that sets `X-Forwarded-Proto`).
+- **Create the first manager with `npm run create-manager`** on the server, or set `SETUP_TOKEN` for the browser form.
+
+---
+
+## Not built yet
+
+These need a decision from the café before they are built:
+
+- **Link to the café's POS** (mgt.coalncoffee.com), so paid bills reach the accounts system.
+- **Online payment** through bKash or a card gateway. Today the waiter records how the bill was paid; no money moves through the app.
+- **VAT and split bills.**

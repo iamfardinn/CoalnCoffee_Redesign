@@ -13,22 +13,18 @@ import {
   signSessionToken,
 } from "@/lib/security";
 import { OPEN_ORDER_STATUSES, refreshTable } from "@/lib/tableFlow";
+import { normalizeBdPhone } from "@/lib/phone";
 
 const initSchema = z.object({
   qrSlug: z.string().min(1).max(64),
-  deviceHash: z.string().min(4).max(128),
+  /** Old clients still send this; it is no longer stored */
+  deviceHash: z.string().max(128).optional(),
   guestName: z.string().trim().min(1).max(40).optional(),
   guestPhone: z.string().trim().max(24).optional(),
 });
 
-/** 7–15 digits, optionally starting with +, spaces and dashes allowed. */
-function normalizePhone(raw: string): string | null {
-  const trimmed = raw.trim();
-  if (!/^\+?[0-9\s-]+$/.test(trimmed)) return null;
-  const digits = trimmed.replace(/\D/g, "");
-  if (digits.length < 7 || digits.length > 15) return null;
-  return (trimmed.startsWith("+") ? "+" : "") + digits;
-}
+/** Phones signed in at one table at once; more than this is someone flooding it. */
+const MAX_ACTIVE_PHONES_PER_TABLE = 30;
 
 /**
  * Scanning a table QR lands here.
@@ -49,7 +45,7 @@ export async function POST(request: Request) {
     if (!parsed.success) {
       return NextResponse.json({ error: "Please check your name and phone number." }, { status: 400 });
     }
-    const { qrSlug, deviceHash, guestName, guestPhone } = parsed.data;
+    const { qrSlug, guestName, guestPhone } = parsed.data;
 
     const table = await prisma.table.findUnique({ where: { qrSlug }, include: { restaurant: true } });
     if (!table || !table.isActive) {
@@ -84,7 +80,7 @@ export async function POST(request: Request) {
       otpVerified: s.isPresenceVerified,
       expiresAt: s.expiresAt.toISOString(),
       openOrders: await prisma.order.count({
-        where: { sessionId: s.id, status: { in: OPEN_ORDER_STATUSES } },
+        where: { sessionId: s.id, status: { in: [...OPEN_ORDER_STATUSES] } },
       }),
     });
 
@@ -110,11 +106,19 @@ export async function POST(request: Request) {
       });
     }
 
-    const phone = normalizePhone(guestPhone);
+    const phone = normalizeBdPhone(guestPhone);
     if (!phone) {
       return NextResponse.json(
-        { error: "Please enter a valid phone number (7 to 15 digits).", field: "phone" },
+        { error: "Please enter a Bangladeshi mobile number, like 01712-345678.", field: "phone" },
         { status: 400 }
+      );
+    }
+
+    const activePhones = await prisma.tableSession.count({ where: { tableId: table.id, status: "ACTIVE" } });
+    if (activePhones >= MAX_ACTIVE_PHONES_PER_TABLE) {
+      return NextResponse.json(
+        { error: "This table has too many phones signed in. Please ask your waiter." },
+        { status: 429 }
       );
     }
 
@@ -124,7 +128,6 @@ export async function POST(request: Request) {
       data: {
         tableId: table.id,
         tokenHash: sha256(rawToken),
-        deviceHash,
         guestName: guestName.replace(/\s+/g, " "),
         guestPhone: phone,
         status: "ACTIVE",

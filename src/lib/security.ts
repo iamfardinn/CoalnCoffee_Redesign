@@ -3,12 +3,19 @@ import { cookies } from "next/headers";
 import { prisma } from "./prisma";
 import { store } from "./redis";
 
-export const SESSION_COOKIE_NAME = "bb_table_session";
+export const SESSION_COOKIE_NAME = "cc_table_session";
 /** A guest's phone stays signed in to its table for one visit; closing the bill ends it sooner. */
 export const SESSION_TTL_HOURS = 12;
 export const DEFAULT_IDLE_UNLOCK_MINUTES = 10;
 export const MIN_IDLE_UNLOCK_MINUTES = 3;
 export const MAX_IDLE_UNLOCK_MINUTES = 60;
+/**
+ * A guest phone that hasn't sent a heartbeat (the open page sends one every
+ * 30 s) for this long is signed out, so someone who left can't order from home.
+ */
+export const GUEST_SILENT_EXPIRE_MINUTES = 45;
+/** verificationMethod of a guest session that was signed out for wrong table codes */
+export const OTP_LOCKOUT = "OTP_LOCKOUT";
 
 /** Record guest activity for a session (never moves the time backwards). */
 export async function touchSessionActivity(sessionId: string, at: Date = new Date()) {
@@ -18,8 +25,19 @@ export async function touchSessionActivity(sessionId: string, at: Date = new Dat
   });
 }
 
+const DEV_FALLBACK_SECRET = "coal-and-coffee-dev-only-secret";
+
+/**
+ * The key that signs session cookies. A production server must have its own
+ * SESSION_SECRET: it refuses to sign or check cookies with a known key.
+ */
 function getSecret(): string {
-  return process.env.SESSION_SECRET || "byte-and-brew-dev-fallback-secret-key";
+  const secret = process.env.SESSION_SECRET?.trim();
+  if (secret) return secret;
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("SESSION_SECRET is missing. Set it to a long random value before starting the server.");
+  }
+  return DEV_FALLBACK_SECRET;
 }
 
 export function sha256(input: string): string {
@@ -52,16 +70,27 @@ export function generateRawToken(): string {
   return crypto.randomBytes(24).toString("hex");
 }
 
-export function generateFourDigitPin(): string {
-  return String(crypto.randomInt(1000, 10000));
-}
-
+/**
+ * The caller's IP, for rate limits.
+ *
+ * A client can put anything in X-Forwarded-For, so its first value is never
+ * trusted. Set TRUSTED_IP_HEADER to the header your own proxy overwrites
+ * (for example "x-real-ip" behind Nginx, or "cf-connecting-ip" behind
+ * Cloudflare). Without it, the last X-Forwarded-For value is used: that one is
+ * added by the nearest proxy, not typed by the client.
+ */
 export function getClientIp(request: Request): string {
+  const trusted = process.env.TRUSTED_IP_HEADER?.trim().toLowerCase();
+  if (trusted) {
+    const value = request.headers.get(trusted)?.trim();
+    if (value) return value;
+  }
   const xff = request.headers.get("x-forwarded-for");
   if (xff) {
-    return xff.split(",")[0].trim();
+    const parts = xff.split(",").map((p) => p.trim()).filter(Boolean);
+    if (parts.length > 0) return parts[parts.length - 1];
   }
-  return request.headers.get("x-real-ip")?.trim() || "127.0.0.1";
+  return "local";
 }
 
 export async function rateLimit(
@@ -100,8 +129,15 @@ export async function getSessionFromCookies(
     return { session: null, reason: "TABLE_MISMATCH" as const };
   }
   if (!session.table.isActive) return { session: null, reason: "TABLE_INACTIVE" as const };
-  if (session.status === "REVOKED") return { session: null, reason: "SESSION_REVOKED" as const };
-  if (session.status !== "ACTIVE" || session.expiresAt <= new Date()) {
+  if (session.status === "REVOKED") {
+    return {
+      session: null,
+      reason: session.verificationMethod === OTP_LOCKOUT ? ("OTP_LOCKED" as const) : ("SESSION_REVOKED" as const),
+    };
+  }
+  // A phone that stopped checking in (page closed, guest left) can't keep ordering
+  const silentTooLong = Date.now() - session.lastHeartbeatAt.getTime() > GUEST_SILENT_EXPIRE_MINUTES * 60_000;
+  if (session.status !== "ACTIVE" || session.expiresAt <= new Date() || silentTooLong) {
     if (session.status === "ACTIVE") {
       await prisma.tableSession.update({ where: { id: session.id }, data: { status: "EXPIRED" } });
     }
@@ -112,11 +148,29 @@ export async function getSessionFromCookies(
   return { session, reason: null };
 }
 
+/**
+ * The id of the table session this browser's cookie belongs to, whatever its
+ * status. Used only to check who owns an order before showing it, so a guest
+ * can still see their receipt after the bill is closed.
+ */
+export async function getCookieSessionId(): Promise<string | null> {
+  const cookieStore = await cookies();
+  const rawToken = verifySignedSessionToken(cookieStore.get(SESSION_COOKIE_NAME)?.value);
+  if (!rawToken) return null;
+  const session = await prisma.tableSession.findUnique({
+    where: { tokenHash: sha256(rawToken) },
+    select: { id: true },
+  });
+  return session?.id ?? null;
+}
+
 /** Guest-facing explanation for why a table session is no longer usable. */
 export function sessionEndedMessage(reason: string | null | undefined): string {
   switch (reason) {
     case "SESSION_REVOKED":
       return "Your bill has been closed. Thanks for visiting! Scan the table QR again if you'd like to order more.";
+    case "OTP_LOCKED":
+      return "Too many wrong table codes from this phone. Please ask your waiter for help.";
     case "TABLE_MISMATCH":
       return "You're signed in at a different table. Scan the QR on the table you're sitting at.";
     default:

@@ -17,8 +17,7 @@ const updateSchema = z.object({
 type Context = { params: Promise<{ id: string }> };
 
 async function findTarget(id: string, restaurantId: string) {
-  const target = await prisma.staffUser.findUnique({ where: { id } });
-  return target && target.restaurantId === restaurantId ? target : null;
+  return prisma.staffUser.findFirst({ where: { id, restaurantId } });
 }
 
 /** Would this change leave the restaurant with no active manager? */

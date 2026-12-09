@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
-const STAFF_COOKIE_NAME = "bb_staff_session";
+const STAFF_COOKIE_NAME = "cc_staff_session";
 
 /** The three separate staff panels; each has its own sign-in page at <panel>/login. */
 const PANELS = ["/waiter", "/kitchen", "/admin"] as const;

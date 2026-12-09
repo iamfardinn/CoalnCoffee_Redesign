@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { computeItemEtaRange, getActiveStationLoads } from "@/lib/eta";
+import { getDefaultRestaurant } from "@/lib/restaurant";
 
 export async function GET(request: NextRequest) {
   try {
@@ -8,27 +9,21 @@ export async function GET(request: NextRequest) {
 
     let restaurant = null;
     if (qrSlug) {
-      const table = await prisma.table.findUnique({
-        where: { qrSlug },
-        include: { restaurant: true },
-      });
+      const table = await prisma.table.findUnique({ where: { qrSlug }, include: { restaurant: true } });
       restaurant = table?.restaurant ?? null;
     }
-
-    if (!restaurant) {
-      restaurant = await prisma.restaurant.findFirst();
-    }
-
+    restaurant ??= await getDefaultRestaurant();
     if (!restaurant) {
       return NextResponse.json({ error: "No restaurant configured." }, { status: 404 });
     }
+    const { id: restaurantId, rushMode } = restaurant;
 
     const [items, stationLoads] = await Promise.all([
       prisma.menuItem.findMany({
-        where: { restaurantId: restaurant.id },
+        where: { restaurantId },
         orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
       }),
-      getActiveStationLoads(restaurant.id),
+      getActiveStationLoads(restaurantId),
     ]);
 
     const enriched = items.map((item) => {
@@ -37,18 +32,18 @@ export async function GET(request: NextRequest) {
         prepType: item.prepType,
         station: item.station,
         stationLoads,
-        rushMode: restaurant.rushMode,
+        rushMode,
       });
-
       const inStock =
-        item.isAvailable && (item.stockQuantity === null || item.stockQuantity > 0);
+        item.isAvailable && !item.soldOut && (item.stockQuantity === null || item.stockQuantity > 0);
 
       return {
         id: item.id,
         name: item.name,
+        nameBn: item.nameBn,
         description: item.description,
         category: item.category,
-        price: item.price,
+        pricePoisha: item.pricePoisha,
         imageUrl: item.imageUrl,
         emoji: item.emoji,
         tags: item.tags ? item.tags.split(",").map((t) => t.trim()).filter(Boolean) : [],
@@ -64,12 +59,7 @@ export async function GET(request: NextRequest) {
     });
 
     return NextResponse.json({
-      restaurant: {
-        id: restaurant.id,
-        name: restaurant.name,
-        tagline: restaurant.tagline,
-        rushMode: restaurant.rushMode,
-      },
+      restaurant: { id: restaurantId, name: restaurant.name, tagline: restaurant.tagline, rushMode },
       stationLoads,
       items: enriched,
     });

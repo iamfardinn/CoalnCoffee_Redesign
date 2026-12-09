@@ -34,12 +34,15 @@ const PANEL_LOOK: Record<StaffPanelKey, { Icon: LucideIcon; chip: string; title:
 export function StaffLoginClient({
   panel,
   mode,
+  setupNeedsToken = false,
   restaurantName,
   signedInAs,
 }: {
   panel: StaffPanelKey;
-  /** setup: no accounts yet (admin panel only); closed: no accounts yet, on another panel */
+  /** setup: no accounts yet (admin panel only); closed: no accounts yet, and setup isn't possible here */
   mode: "login" | "setup" | "closed";
+  /** The server has a SETUP_TOKEN: the first manager must type it in */
+  setupNeedsToken?: boolean;
   restaurantName: string;
   /** Someone is signed in on this device with a role this panel doesn't take */
   signedInAs?: { name: string; roleLabel: string } | null;
@@ -51,6 +54,7 @@ export function StaffLoginClient({
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
+  const [setupToken, setSetupToken] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const isSetup = mode === "setup";
@@ -67,7 +71,9 @@ export function StaffLoginClient({
       const res = await fetch(isSetup ? "/api/staff/setup" : "/api/staff/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(isSetup ? { name, username, password } : { username, password, panel }),
+        body: JSON.stringify(
+          isSetup ? { name, username, password, setupToken: setupToken || undefined } : { username, password, panel }
+        ),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -114,9 +120,18 @@ export function StaffLoginClient({
 
         {mode === "closed" ? (
           <div className="rounded-[24px] bg-cream text-ink p-6 text-sm leading-relaxed">
-            No staff accounts have been set up yet. The manager creates the first account at{" "}
-            <strong>/admin</strong>, then adds a{" "}
-            {panel === "waiter" ? "waiter" : "kitchen"} account for you.
+            {panel === "admin" ? (
+              <>
+                No staff accounts exist yet. For safety, the first manager account is made on the server:
+                run <code className="font-mono-num text-xs bg-ink/10 px-1.5 py-0.5 rounded">npm run create-manager</code>,
+                then sign in here.
+              </>
+            ) : (
+              <>
+                No staff accounts have been set up yet. A manager creates the first account, then adds a{" "}
+                {panel === "waiter" ? "waiter" : "kitchen"} account for you from the admin panel.
+              </>
+            )}
           </div>
         ) : (
           <form
@@ -128,6 +143,22 @@ export function StaffLoginClient({
                 This device is signed in as <strong>{signedInAs.name}</strong> ({signedInAs.roleLabel}),
                 which can&apos;t open the {info.name.toLowerCase()}. Sign in with a different account.
               </p>
+            )}
+            {isSetup && setupNeedsToken && (
+              <label className="block font-mono-num text-[10px] uppercase tracking-[0.2em] text-ink/60">
+                Setup token
+                <input
+                  type="password"
+                  value={setupToken}
+                  onChange={(e) => setSetupToken(e.target.value)}
+                  autoComplete="off"
+                  required
+                  className={inputClass}
+                />
+                <span className="block mt-1 text-[11px] normal-case tracking-normal font-sans text-ink/45">
+                  The SETUP_TOKEN value from the server&apos;s environment.
+                </span>
+              </label>
             )}
             {isSetup && (
               <label className="block font-mono-num text-[10px] uppercase tracking-[0.2em] text-ink/60">

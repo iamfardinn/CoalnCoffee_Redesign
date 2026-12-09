@@ -2,11 +2,14 @@
 
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import type { Lang } from "@/lib/i18n";
 
 export interface CartItem {
   menuItemId: string;
   name: string;
-  price: number;
+  nameBn?: string | null;
+  /** Display only: the server always prices the order from the database */
+  pricePoisha: number;
   emoji: string;
   /** Dish photo for the basket; older saved baskets may not have it (the emoji stands in) */
   imageUrl?: string | null;
@@ -17,11 +20,13 @@ export interface CartItem {
 }
 
 interface CartState {
+  /** The table this phone last opened from a QR code */
   qrSlug: string | null;
   items: CartItem[];
   notes: string;
   guestAlias: string;
   soundEnabled: boolean;
+  lang: Lang;
   setQrSlug: (slug: string) => void;
   addItem: (item: Omit<CartItem, "quantity">) => void;
   decrementItem: (menuItemId: string) => void;
@@ -30,6 +35,7 @@ interface CartState {
   setNotes: (notes: string) => void;
   setGuestAlias: (alias: string) => void;
   toggleSound: () => void;
+  setLang: (lang: Lang) => void;
 }
 
 export const useCartStore = create<CartState>()(
@@ -40,6 +46,7 @@ export const useCartStore = create<CartState>()(
       notes: "",
       guestAlias: "",
       soundEnabled: true,
+      lang: "en",
 
       setQrSlug: (slug) => {
         if (get().qrSlug && get().qrSlug !== slug) {
@@ -67,39 +74,29 @@ export const useCartStore = create<CartState>()(
       decrementItem: (menuItemId) =>
         set((state) => ({
           items: state.items
-            .map((i) =>
-              i.menuItemId === menuItemId ? { ...i, quantity: i.quantity - 1 } : i
-            )
+            .map((i) => (i.menuItemId === menuItemId ? { ...i, quantity: i.quantity - 1 } : i))
             .filter((i) => i.quantity > 0),
         })),
 
       removeItem: (menuItemId) =>
-        set((state) => ({
-          items: state.items.filter((i) => i.menuItemId !== menuItemId),
-        })),
+        set((state) => ({ items: state.items.filter((i) => i.menuItemId !== menuItemId) })),
 
       clearCart: () => set({ items: [], notes: "" }),
       setNotes: (notes) => set({ notes }),
       setGuestAlias: (guestAlias) => set({ guestAlias }),
       toggleSound: () => set((s) => ({ soundEnabled: !s.soundEnabled })),
+      setLang: (lang) => set({ lang }),
     }),
     {
-      name: "byte-brew-cart-v1",
+      name: "cc-cart",
+      // v2: prices moved from dollars to poisha. Older saved baskets are emptied
+      // rather than shown with wrong prices.
+      version: 2,
+      migrate: (persisted, version) => {
+        const old = (persisted ?? {}) as Partial<CartState>;
+        if (version < 2) return { ...old, items: [], notes: "", lang: "en" } as CartState;
+        return old as CartState;
+      },
     }
   )
 );
-
-export function getOrCreateDeviceHash(): string {
-  if (typeof window === "undefined") return "ssr-device";
-  const key = "bb_device_hash_v1";
-  let hash = window.localStorage.getItem(key);
-  if (!hash) {
-    const raw =
-      typeof crypto !== "undefined" && crypto.randomUUID
-        ? crypto.randomUUID()
-        : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    hash = `dev_${raw.replace(/[^a-zA-Z0-9]/g, "").slice(0, 24)}`;
-    window.localStorage.setItem(key, hash);
-  }
-  return hash;
-}

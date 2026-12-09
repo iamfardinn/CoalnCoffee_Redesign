@@ -3,9 +3,33 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
-import { ArrowRight, Ban, CheckCircle2, ChefHat, Clock, Flame, PackageCheck, X } from "lucide-react";
+import { ArrowRight, Ban, CheckCircle2, ChefHat, Clock, Flame, PackageCheck, Printer } from "lucide-react";
 import { sfx } from "@/lib/sound";
-import { Card, LivePill, ORDER_TONE, PageHead, Pill, StatTile, TableTag, btn } from "@/components/manage/StaffUI";
+import { Card, LivePill, Notice, ORDER_TONE, PageHead, Pill, StatTile, TableTag, btn } from "@/components/manage/StaffUI";
+import { StockDrawer, type KitchenMenuItem } from "./StockDrawer";
+
+const AUTO_PRINT_KEY = "cc_kitchen_autoprint";
+
+/**
+ * Print one kitchen ticket (KOT) on the 80 mm printer through a hidden frame,
+ * so the display never leaves the page. For prints without the dialog, run the
+ * kitchen browser with Chrome's --kiosk-printing flag.
+ */
+function printTicket(orderId: string) {
+  const frame = document.createElement("iframe");
+  frame.style.position = "fixed";
+  frame.style.width = "0";
+  frame.style.height = "0";
+  frame.style.border = "0";
+  frame.src = `/kitchen/ticket/${orderId}?print=1`;
+  document.body.appendChild(frame);
+  setTimeout(() => frame.remove(), 60_000);
+}
+
+async function errorFrom(res: Response, fallback: string): Promise<string> {
+  const data = await res.json().catch(() => ({}));
+  return data.error || `${fallback} (error ${res.status}).`;
+}
 
 interface KitchenOrderItem {
   id: string;
@@ -28,16 +52,6 @@ interface KitchenOrder {
   items: KitchenOrderItem[];
 }
 
-interface KitchenMenuItem {
-  id: string;
-  name: string;
-  category: string;
-  emoji: string;
-  station: string;
-  stockQuantity: number | null;
-  isAvailable: boolean;
-}
-
 const STATIONS = ["ALL", "MAIN_KITCHEN", "GRILL", "FRYER", "BEVERAGE"] as const;
 
 export function KitchenDisplayClient() {
@@ -52,6 +66,18 @@ export function KitchenDisplayClient() {
   const [sseLive, setSseLive] = useState(false);
   const [nowMs, setNowMs] = useState<number | null>(null);
   const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [autoPrint, setAutoPrint] = useState(false);
+
+  useEffect(() => {
+    const t = setTimeout(() => setAutoPrint(window.localStorage.getItem(AUTO_PRINT_KEY) === "1"), 0);
+    return () => clearTimeout(t);
+  }, []);
+  const toggleAutoPrint = () => {
+    const next = !autoPrint;
+    setAutoPrint(next);
+    window.localStorage.setItem(AUTO_PRINT_KEY, next ? "1" : "0");
+  };
 
   const fetchQueue = useCallback(async () => {
     try {
@@ -93,11 +119,19 @@ export function KitchenDisplayClient() {
     es.onerror = () => setSseLive(false);
 
     es.addEventListener("connected", () => setSseLive(true));
-    es.addEventListener("order:created", () => {
-      sfx.coin(true);
+    // The kitchen never sees unconfirmed orders, so it chimes (and prints) when a waiter confirms one
+    es.addEventListener("order:updated", (e) => {
+      try {
+        const d = JSON.parse((e as MessageEvent).data);
+        if (d.status === "CONFIRMED") {
+          sfx.coin(true);
+          if (window.localStorage.getItem(AUTO_PRINT_KEY) === "1") printTicket(d.orderId);
+        }
+      } catch {
+        // ignore malformed events
+      }
       fetchQueue();
     });
-    es.addEventListener("order:updated", () => fetchQueue());
     es.addEventListener("menu:updated", () => fetchQueue());
     es.addEventListener("kitchen:rush", (e) => {
       try {
@@ -118,13 +152,17 @@ export function KitchenDisplayClient() {
     extra?: { adjustMinutes?: number }
   ) => {
     setBusyOrderId(orderId);
+    setError(null);
     try {
-      await fetch(`/api/staff/orders/${orderId}/status`, {
+      const res = await fetch(`/api/staff/orders/${orderId}/status`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status, ...extra }),
       });
+      if (!res.ok) setError(await errorFrom(res, "Couldn't update the ticket"));
       await fetchQueue();
+    } catch {
+      setError("Couldn't reach the server. Check the connection and try again.");
     } finally {
       setBusyOrderId(null);
     }
@@ -133,19 +171,35 @@ export function KitchenDisplayClient() {
   const toggleRush = async () => {
     const next = !rushMode;
     setRushMode(next);
-    await fetch("/api/admin/rush-mode", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ rushMode: next }),
-    });
+    setError(null);
+    try {
+      const res = await fetch("/api/admin/rush-mode", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ rushMode: next }),
+      });
+      if (!res.ok) {
+        setRushMode(!next);
+        setError(await errorFrom(res, "Couldn't change rush mode"));
+      }
+    } catch {
+      setRushMode(!next);
+      setError("Couldn't reach the server. Check the connection and try again.");
+    }
   };
 
   const toggleItemAvailability = async (item: KitchenMenuItem) => {
-    await fetch(`/api/admin/menu/${item.id}/stock`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ isAvailable: !item.isAvailable }),
-    });
+    setError(null);
+    try {
+      const res = await fetch(`/api/admin/menu/${item.id}/stock`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isAvailable: !item.isAvailable }),
+      });
+      if (!res.ok) setError(await errorFrom(res, `Couldn't change ${item.name}`));
+    } catch {
+      setError("Couldn't reach the server. Check the connection and try again.");
+    }
     fetchQueue();
   };
 
@@ -191,10 +245,15 @@ export function KitchenDisplayClient() {
         <button type="button" onClick={() => setStockDrawerOpen(true)} className={btn.outline}>
           <Ban className="w-4 h-4" /> 86 / stock
         </button>
+        <button type="button" onClick={toggleAutoPrint} aria-pressed={autoPrint} className={autoPrint ? btn.primary : btn.outline}>
+          <Printer className="w-4 h-4" /> {autoPrint ? "Auto-print on" : "Auto-print tickets"}
+        </button>
         <button type="button" onClick={() => setShowServed((v) => !v)} aria-pressed={showServed} className={btn.ghost}>
           {showServed ? "Hide served" : "Show served"}
         </button>
       </PageHead>
+
+      {error && <Notice tone="error">{error}</Notice>}
 
       <div className="grid grid-cols-3 gap-3">
         <StatTile label="New" value={counts.confirmed} Icon={ChefHat} tone={counts.confirmed > 0 ? "mustard" : "ink"} />
@@ -340,6 +399,9 @@ export function KitchenDisplayClient() {
                         Ready · waiting for a waiter
                       </div>
                     )}
+                    <button type="button" onClick={() => printTicket(order.id)} className={`${btn.ghost} w-full`}>
+                      <Printer className="w-3.5 h-3.5" /> Print ticket
+                    </button>
                     {cooking && (
                       <div className="flex items-center justify-between">
                         <button
@@ -370,77 +432,12 @@ export function KitchenDisplayClient() {
         </div>
       )}
 
-      {/* 86 / stock drawer */}
-      <AnimatePresence>
-        {stockDrawerOpen && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 bg-ink/60 backdrop-blur-sm flex justify-end"
-            onClick={() => setStockDrawerOpen(false)}
-          >
-            <motion.div
-              role="dialog"
-              aria-modal="true"
-              aria-label="86 and stock"
-              initial={{ x: "100%" }}
-              animate={{ x: 0 }}
-              exit={{ x: "100%" }}
-              transition={{ type: "spring", stiffness: 320, damping: 32 }}
-              onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-md bg-cream text-ink h-full overflow-y-auto"
-            >
-              <div className="sticky top-0 bg-ink text-cream px-5 py-4 flex items-center justify-between border-b-4 border-mustard-400">
-                <div>
-                  <h2 className="font-condensed uppercase text-3xl leading-none tracking-wide">86 / Stock</h2>
-                  <p className="text-xs text-cream/60 mt-1">Changes reach guests&apos; menus straight away</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setStockDrawerOpen(false)}
-                  aria-label="Close"
-                  className="w-9 h-9 rounded-full bg-cream/10 flex items-center justify-center hover:bg-cream/20"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <ul className="p-4 divide-y divide-ink/10">
-                {menuItems.map((item) => (
-                  <li key={item.id} className="flex items-center justify-between gap-3 py-3">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <span className="text-2xl" aria-hidden>
-                        {item.emoji}
-                      </span>
-                      <div className="min-w-0">
-                        <div className="font-condensed uppercase text-base leading-tight tracking-wide truncate">
-                          {item.name}
-                        </div>
-                        <div className="font-mono-num text-[10px] uppercase tracking-wider text-ink/55">
-                          {item.station.replace("_", " ")} ·{" "}
-                          {item.stockQuantity === null ? "unlimited" : `${item.stockQuantity} left`}
-                        </div>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={item.isAvailable}
-                      onClick={() => toggleItemAvailability(item)}
-                      className={`shrink-0 relative w-[86px] h-8 rounded-full text-[10px] font-bold uppercase tracking-wider transition-colors ${
-                        item.isAvailable ? "bg-emerald-400 text-cream" : "bg-tomato text-cream"
-                      }`}
-                    >
-                      {item.isAvailable ? "In stock" : "86'd"}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <StockDrawer
+        open={stockDrawerOpen}
+        onClose={() => setStockDrawerOpen(false)}
+        items={menuItems}
+        onToggle={(item) => void toggleItemAvailability(item)}
+      />
     </div>
   );
 }

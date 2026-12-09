@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getClientIp, rateLimit } from "@/lib/security";
+import { store } from "@/lib/redis";
 import {
   getDummyPasswordHash,
   isStaffRole,
@@ -26,11 +27,17 @@ export async function POST(request: Request) {
     }
     const username = normalizeUsername(parsed.data.username);
 
-    // Slow down password guessing per device and per account
+    // Slow down password guessing. Each try is counted before the password is
+    // checked, so parallel guesses can't slip past the limit. The tight limit is
+    // per account AND network, so someone guessing from outside can't lock the
+    // real waiter out on the café Wi-Fi; a looser per-account limit stops
+    // guessing spread over many networks.
     const ip = getClientIp(request);
-    const byIp = await rateLimit(`staff-login:ip:${ip}`, 20, 900);
-    const byUser = await rateLimit(`staff-login:user:${username}`, 8, 900);
-    if (!byIp.allowed || !byUser.allowed) {
+    const userIpKey = `staff-login:try:${username}:${ip}`;
+    const byIp = await rateLimit(`staff-login:ip:${ip}`, 40, 900);
+    const byUserIp = await rateLimit(userIpKey, 8, 900);
+    const byUser = await rateLimit(`staff-login:user:${username}`, 30, 900);
+    if (!byIp.allowed || !byUserIp.allowed || !byUser.allowed) {
       return NextResponse.json(
         { error: "Too many sign-in attempts. Wait 15 minutes or ask a manager." },
         { status: 429 }
@@ -42,6 +49,8 @@ export async function POST(request: Request) {
       parsed.data.password,
       staff?.passwordHash ?? (await getDummyPasswordHash())
     );
+    // A right password clears this device's count, so typos earlier in the shift don't add up
+    if (staff && passwordOk) await store.del(`rl:${userIpKey}`);
 
     if (!staff || !passwordOk || !staff.isActive) {
       return NextResponse.json(

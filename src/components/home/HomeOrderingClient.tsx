@@ -1,60 +1,41 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
-import { ArrowRight, Armchair, ShoppingBag } from "lucide-react";
+import { ArrowRight, Languages, QrCode, ShoppingBag } from "lucide-react";
 import { CustomerPortalClient, type MenuPreview } from "@/components/home/CustomerPortalClient";
-import { Sheet } from "@/components/customer/TableExperienceClient";
+import { Sheet } from "@/components/customer/Sheet";
 import { useCartStore } from "@/store/useCartStore";
-import { GuestDetails, GuestShell, readSavedGuest } from "@/components/customer/GuestDetails";
 import { BasketButton, BasketList, BasketTotal } from "@/components/customer/Basket";
+import { useLangToggle, useT } from "@/lib/i18n";
 import { sfx } from "@/lib/sound";
 
 export interface HomeMenuItem extends MenuPreview {
   station: string;
 }
 
-export interface HomeTable {
-  tableNumber: string;
-  qrSlug: string;
-  zone: string;
-  seats: number;
-}
-
 /**
- * The public homepage with a working basket. Guests can add food straight away;
- * when they check out they pick their table, which opens that table's page
- * (name + number, then the waiter's table code) with the basket carried over.
+ * The public homepage with a working basket. Guests can add food straight away.
+ * To send it they scan the QR code on their table: that is the only way to open
+ * a table, so nobody can order for a table they aren't sitting at. A phone that
+ * already came from a table QR gets a button back to that table.
  */
 export function HomeOrderingClient({
   restaurantName,
   tagline,
   menu,
-  tables,
 }: {
   restaurantName: string;
   tagline: string;
   menu: HomeMenuItem[];
-  tables: HomeTable[];
 }) {
   const router = useRouter();
+  const t = useT();
+  const langToggle = useLangToggle();
   const { items: cart, soundEnabled, qrSlug: lastTable, addItem, decrementItem } = useCartStore();
-  const [pickOpen, setPickOpen] = useState(false);
   const [basketOpen, setBasketOpen] = useState(false);
-  const [going, setGoing] = useState<HomeTable | null>(null);
-  // Name + number come first; returning guests on this phone skip straight in
-  const [gate, setGate] = useState<"checking" | "details" | "ready">("checking");
-
-  useEffect(() => {
-    const t = setTimeout(() => setGate(readSavedGuest() ? "ready" : "details"), 0);
-    return () => clearTimeout(t);
-  }, []);
-
-  // Warm up the table pages while the guest is choosing, so picking one opens fast
-  useEffect(() => {
-    if (pickOpen) for (const t of tables) router.prefetch(`/t/${t.qrSlug}`);
-  }, [pickOpen, router, tables]);
+  const [going, setGoing] = useState(false);
 
   const menuById = useMemo(() => new Map(menu.map((m) => [m.id, m])), [menu]);
   // Baskets saved before dish photos were stored get them from the menu
@@ -64,7 +45,7 @@ export function HomeOrderingClient({
   );
   const qtyById = useMemo(() => new Map(cart.map((i) => [i.menuItemId, i.quantity])), [cart]);
   const itemCount = cart.reduce((s, i) => s + i.quantity, 0);
-  const subtotal = cart.reduce((s, i) => s + i.price * i.quantity, 0);
+  const subtotal = cart.reduce((s, i) => s + i.pricePoisha * i.quantity, 0);
 
   const add = useCallback(
     (item: MenuPreview) => {
@@ -73,7 +54,8 @@ export function HomeOrderingClient({
       addItem({
         menuItemId: m.id,
         name: m.name,
-        price: m.price,
+        nameBn: m.nameBn,
+        pricePoisha: m.pricePoisha,
         emoji: m.emoji,
         imageUrl: m.imageUrl,
         prepType: m.prepType,
@@ -85,35 +67,12 @@ export function HomeOrderingClient({
     [addItem, menuById, soundEnabled]
   );
 
-  const goToTable = (t: HomeTable) => {
-    setGoing(t);
-    setPickOpen(false);
-    // Point the basket at this table without emptying it (setQrSlug clears on a table change)
-    useCartStore.setState({ qrSlug: t.qrSlug });
-    router.push(`/t/${t.qrSlug}?checkout=1`);
+  const backToTable = () => {
+    if (!lastTable) return;
+    setGoing(true);
+    setBasketOpen(false);
+    router.push(`/t/${lastTable}?checkout=1`);
   };
-
-  // Group tables by zone so a big floor stays easy to scan
-  const zones = useMemo(() => {
-    const byZone = new Map<string, HomeTable[]>();
-    for (const t of tables) byZone.set(t.zone, [...(byZone.get(t.zone) ?? []), t]);
-    return Array.from(byZone.entries());
-  }, [tables]);
-
-  if (gate === "checking") return <GuestShell>{null}</GuestShell>;
-
-  if (gate === "details") {
-    return (
-      <GuestDetails
-        restaurantName={restaurantName}
-        onSubmit={async () => {
-          setGate("ready");
-          window.scrollTo(0, 0);
-          return { ok: true };
-        }}
-      />
-    );
-  }
 
   return (
     <>
@@ -132,11 +91,21 @@ export function HomeOrderingClient({
               transition={{ repeat: Infinity, duration: 1.2, ease: "linear" }}
               className="w-12 h-12 rounded-full border-4 border-mustard-400 border-t-transparent"
             />
-            <p className="mt-4 font-display font-bold text-2xl text-cream">Opening table {going.tableNumber}…</p>
+            <p className="mt-4 font-display font-bold text-2xl text-cream">Opening your table…</p>
             <p className="mt-1 text-sm text-cream/60">Your basket is coming with you.</p>
           </motion.div>
         )}
       </AnimatePresence>
+
+      <button
+        type="button"
+        onClick={langToggle.toggle}
+        className="fixed top-3 right-3 z-50 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-ink/85 text-cream text-xs font-bold backdrop-blur border border-cream/15 hover:bg-ink"
+        aria-label={langToggle.lang === "en" ? "বাংলায় দেখুন" : "Show in English"}
+      >
+        <Languages className="w-3.5 h-3.5" />
+        <span className={langToggle.lang === "en" ? "font-bangla" : ""}>{langToggle.label}</span>
+      </button>
 
       <CustomerPortalClient
         restaurantName={restaurantName}
@@ -152,14 +121,19 @@ export function HomeOrderingClient({
       <div className="fixed bottom-0 inset-x-0 z-40 pointer-events-none">
         <div className="max-w-lg mx-auto px-4 pb-4">
           <AnimatePresence>
-            {itemCount > 0 && !pickOpen && !basketOpen && (
-              <BasketButton items={basketItems} total={subtotal} label="View basket" onOpen={() => setBasketOpen(true)} />
+            {itemCount > 0 && !basketOpen && (
+              <BasketButton
+                items={basketItems}
+                totalPoisha={subtotal}
+                label={t("viewBasket")}
+                onOpen={() => setBasketOpen(true)}
+              />
             )}
           </AnimatePresence>
         </div>
       </div>
 
-      <Sheet open={basketOpen} onClose={() => setBasketOpen(false)} title="Your basket" Icon={ShoppingBag}>
+      <Sheet open={basketOpen} onClose={() => setBasketOpen(false)} title={t("yourBasket")} Icon={ShoppingBag}>
         <div className="space-y-5">
           <BasketList
             items={basketItems}
@@ -171,69 +145,27 @@ export function HomeOrderingClient({
           />
           {cart.length > 0 && (
             <>
-              <BasketTotal label="Subtotal" amount={subtotal} />
-              <motion.button
-                type="button"
-                whileTap={{ scale: 0.98 }}
-                onClick={() => {
-                  setBasketOpen(false);
-                  setPickOpen(true);
-                }}
-                className="w-full py-4 rounded-full bg-ink text-cream font-condensed uppercase text-lg tracking-wide flex items-center justify-center gap-2 hover:bg-tomato transition-colors"
-              >
-                Choose your table <ArrowRight className="w-4 h-4" />
-              </motion.button>
-              <p className="text-center text-xs text-ink/55">
-                Next you&apos;ll pick your table, and your waiter gives you the code to send the order.
-              </p>
+              <BasketTotal label={t("subtotal")} amountPoisha={subtotal} />
+              {lastTable ? (
+                <motion.button
+                  type="button"
+                  whileTap={{ scale: 0.98 }}
+                  onClick={backToTable}
+                  disabled={going}
+                  className="w-full py-4 rounded-full bg-ink text-cream font-condensed uppercase text-lg tracking-wide flex items-center justify-center gap-2 hover:bg-tomato transition-colors disabled:opacity-60"
+                >
+                  {t("backToTable")} <ArrowRight className="w-4 h-4" />
+                </motion.button>
+              ) : null}
+              <div className="rounded-2xl bg-mustard-400/25 border border-mustard-400 px-4 py-3 flex items-start gap-3">
+                <QrCode className="w-5 h-5 shrink-0 mt-0.5 text-ink" />
+                <p className="text-sm text-ink leading-relaxed">
+                  {t("scanToOrder")} {t("tableCodeHelp")}
+                </p>
+              </div>
             </>
           )}
         </div>
-      </Sheet>
-
-      <Sheet open={pickOpen} onClose={() => setPickOpen(false)} title="Which table are you at?" Icon={Armchair}>
-        <p className="text-sm text-ink/65 -mt-2 mb-4">
-          Your basket comes with you. Next you&apos;ll add your name and number, and your waiter gives you the
-          table code to send the order.
-        </p>
-        {tables.length === 0 ? (
-          <p className="py-6 text-center text-sm text-ink/60">No tables are open right now. Please ask a member of staff.</p>
-        ) : (
-          <div className="space-y-4">
-            {zones.map(([zone, list]) => (
-              <div key={zone}>
-                <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-ink/50 mb-2">{zone}</p>
-                <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
-                  {list.map((t) => (
-                    <button
-                      key={t.qrSlug}
-                      type="button"
-                      disabled={going !== null}
-                      onClick={() => goToTable(t)}
-                      className={`rounded-2xl border-2 px-2 py-3 text-center transition-colors disabled:opacity-60 ${
-                        t.qrSlug === lastTable
-                          ? "border-tomato bg-tomato/10"
-                          : "border-ink/10 bg-[#fffaf1] hover:border-tomato"
-                      }`}
-                    >
-                      <span className="block font-display font-bold text-xl leading-none">{t.tableNumber}</span>
-                      <span className="block mt-1 text-[10px] font-bold uppercase tracking-wider text-ink/50">
-                        {t.seats} seats
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-        <button
-          type="button"
-          onClick={() => setPickOpen(false)}
-          className="mt-5 w-full py-3 rounded-full border-2 border-ink/15 text-ink/70 text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 hover:border-ink/40"
-        >
-          Keep browsing <ArrowRight className="w-3.5 h-3.5" />
-        </button>
       </Sheet>
     </>
   );

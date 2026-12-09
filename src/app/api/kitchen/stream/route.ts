@@ -1,51 +1,19 @@
-import { NextRequest } from "next/server";
-import { subscribeCafeEvents } from "@/lib/events";
+import { requireStaffApi } from "@/lib/staffAuth";
+import { sseResponse } from "@/lib/sse";
 
-export async function GET(request: NextRequest) {
-  const encoder = new TextEncoder();
+/**
+ * Live events for the staff screens (waiter floor board, kitchen display).
+ * Staff only, and only events of the staff member's own restaurant.
+ * Guests use /api/sessions/stream, which carries only their own orders.
+ */
+export async function GET(request: Request) {
+  const auth = await requireStaffApi();
+  if (!auth.ok) return auth.response;
+  const { restaurantId, id } = auth.staff;
 
-  const stream = new ReadableStream({
-    start(controller) {
-      let closed = false;
-      const send = (event: string, data: unknown) => {
-        if (closed) return;
-        try {
-          controller.enqueue(
-            encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
-          );
-        } catch {
-          closed = true;
-        }
-      };
-
-      send("connected", { ts: Date.now() });
-
-      const unsubscribe = subscribeCafeEvents((evt) => {
-        send(evt.type, evt);
-      });
-
-      const heartbeat = setInterval(() => {
-        send("ping", { ts: Date.now() });
-      }, 15000);
-
-      request.signal.addEventListener("abort", () => {
-        closed = true;
-        clearInterval(heartbeat);
-        unsubscribe();
-        try {
-          controller.close();
-        } catch {
-          // already closed
-        }
-      });
-    },
-  });
-
-  return new Response(stream, {
-    headers: {
-      "Content-Type": "text/event-stream",
-      "Cache-Control": "no-cache, no-transform",
-      Connection: "keep-alive",
-    },
+  return sseResponse({
+    request,
+    connectionKey: `staff:${id}`,
+    forward: (evt) => (evt.restaurantId === restaurantId ? { event: evt.type, data: evt } : null),
   });
 }

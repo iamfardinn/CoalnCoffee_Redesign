@@ -7,16 +7,21 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
     "db:push": "prisma db push",
     "db:seed": "tsx prisma/seed.ts",
-    "db:studio": "prisma studio"
+    "db:studio": "prisma studio",
+    "db:pg-schema": "node scripts/gen-postgres-schema.mjs",
+    "db:deploy:pg": "prisma migrate deploy --schema prisma/postgres/schema.prisma",
+    "create-manager": "tsx scripts/create-manager.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
   },
   "dependencies": {
     "@prisma/client": "^6.19.3",
-    "@tanstack/react-query": "^5.108.4",
     "framer-motion": "^14.14.0",
     "ioredis": "^6.1.1",
     "lucide-react": "^1.86.0",
@@ -38,6 +43,7 @@
     "eslint-config-next": "16.4.6",
     "tailwindcss": "4.3.3",
     "tsx": "^4.23.15",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vitest": "^3.2.7"
   }
 }
