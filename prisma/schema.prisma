@@ -1,0 +1,173 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Restaurant {
+  id                  String     @id @default(uuid())
+  name                String
+  tagline             String     @default("Craft Kitchen & Retro Arcade")
+  latitude            Float
+  longitude           Float
+  geofenceRadiusMeter Int        @default(50)
+  currentVenuePin     String
+  pinExpiresAt        DateTime
+  rushMode            Boolean    @default(false)
+  // Minutes without guest activity before a table auto-unlocks (open orders keep it locked)
+  idleUnlockMinutes   Int        @default(10)
+  allowedCidrs        String?
+  tables              Table[]
+  menuItems           MenuItem[]
+  orders              Order[]
+  arcadeScores        ArcadeScore[]
+  staffUsers          StaffUser[]
+}
+
+// Staff who can sign in to the management portal (/manage)
+model StaffUser {
+  id           String         @id @default(uuid())
+  restaurantId String
+  restaurant   Restaurant     @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  name         String
+  username     String         @unique
+  passwordHash String         // scrypt$<salt>$<hash>
+  role         String         // MANAGER | WAITER | KITCHEN
+  isActive     Boolean        @default(true)
+  createdAt    DateTime       @default(now())
+  sessions     StaffSession[]
+}
+
+model StaffSession {
+  id         String    @id @default(uuid())
+  staffId    String
+  staff      StaffUser @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  tokenHash  String    @unique
+  expiresAt  DateTime
+  createdAt  DateTime  @default(now())
+
+  @@index([staffId])
+}
+
+model Table {
+  id           String         @id @default(uuid())
+  restaurantId String
+  restaurant   Restaurant     @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  tableNumber  String
+  qrSlug       String         @unique
+  seats        Int            @default(4)
+  zone         String         @default("Main Floor")
+  isActive     Boolean        @default(true)
+  // 4-digit table OTP. Only waiters and managers can see it; guests type it in
+  // when they place their first order, which books the table. A new code is
+  // made when the bill is closed, or when a free table has been quiet for the
+  // manager's idle window.
+  otpCode      String?
+  otpIssuedAt  DateTime?
+  sessions     TableSession[]
+  orders       Order[]
+}
+
+model TableSession {
+  id                 String    @id @default(uuid())
+  tableId            String
+  table              Table     @relation(fields: [tableId], references: [id], onDelete: Cascade)
+  tokenHash          String    @unique
+  deviceHash         String
+  guestName          String    @default("")
+  guestPhone         String    @default("")
+  // true once this phone entered the table's current OTP
+  isPresenceVerified Boolean   @default(false)
+  verificationMethod String?
+  status             String    @default("ACTIVE") // ACTIVE | EXPIRED | REVOKED
+  lastLat            Float?
+  lastLng            Float?
+  lastDistanceMeters Float?
+  lastHeartbeatAt    DateTime  @default(now())
+  lastActivityAt     DateTime  @default(now()) // last tap/scroll/key, order or kitchen update
+  expiresAt          DateTime
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+  orders             Order[]
+
+  @@index([tableId, status])
+}
+
+model MenuItem {
+  id              String      @id @default(uuid())
+  restaurantId    String
+  restaurant      Restaurant  @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  name            String
+  description     String?
+  category        String
+  price           Float
+  imageUrl        String?
+  emoji           String      @default("🍽️")
+  tags            String?
+  prepType        String      @default("COOK_ON_DEMAND") // PRE_COOKED | COOK_ON_DEMAND
+  basePrepMinutes Int         @default(10)
+  station         String      @default("MAIN_KITCHEN") // MAIN_KITCHEN | GRILL | FRYER | BEVERAGE
+  stockQuantity   Int?
+  isAvailable     Boolean     @default(true)
+  sortOrder       Int         @default(0)
+  orderItems      OrderItem[]
+
+  @@index([restaurantId, category])
+}
+
+model Order {
+  id               String       @id @default(uuid())
+  orderNumber      Int
+  restaurantId     String
+  restaurant       Restaurant   @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  tableId          String
+  table            Table        @relation(fields: [tableId], references: [id], onDelete: Cascade)
+  sessionId        String
+  session          TableSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  // PENDING (waiter must confirm) | CONFIRMED | PREPARING | READY | SERVED | CANCELLED
+  status           String       @default("PENDING")
+  estimatedMinutes Int
+  estimatedReadyAt DateTime
+  totalAmount      Float
+  notes            String?
+  guestAlias       String?      // the guest's name
+  guestPhone       String?
+  confirmedAt      DateTime?    // waiter confirmed the table
+  paidAt           DateTime?    // bill closed; the table is free again
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+  items            OrderItem[]
+
+  @@index([restaurantId, status])
+  @@index([sessionId])
+}
+
+model OrderItem {
+  id         String   @id @default(uuid())
+  orderId    String
+  order      Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  menuItemId String
+  menuItem   MenuItem @relation(fields: [menuItemId], references: [id])
+  itemName   String
+  station    String
+  prepType   String
+  quantity   Int
+  unitPrice  Float
+}
+
+model ArcadeScore {
+  id           String     @id @default(uuid())
+  restaurantId String
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  tableNumber  String
+  guestAlias   String
+  game         String     // snake | breaker | invaders
+  score        Int
+  dayKey       String
+  createdAt    DateTime   @default(now())
+
+  @@index([restaurantId, game, dayKey, score])
+}

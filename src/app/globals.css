@@ -1,0 +1,341 @@
+@import "tailwindcss";
+
+/*
+ * ─── Burger-house café theme ────────────────────────────────────────────────
+ * Cream pages, espresso-dark header/footer, tomato-red pill buttons and
+ * mustard-yellow feature blocks, with tall condensed (Anton) headings.
+ *
+ * The UI was originally written as a dark theme (slate-950 backgrounds, white
+ * text, amber/cyan accents). Instead of rewriting every class, the palette
+ * below re-maps those Tailwind colour tokens:
+ *
+ *   slate-*   → cream (950) … espresso ink (50)  (scale is inverted)
+ *   white     → espresso ink                     (headings, translucent tints)
+ *   amber-*   → tomato red, inverted             (primary brand accent)
+ *   mustard-*, ink, cream, tomato               (new tokens for the homepage)
+ *   orange-*  → deep burnt orange, inverted
+ *   cyan-*    → muted pine teal, inverted        (kitchen accent)
+ *   emerald-* → olive / sage green, inverted     (success, admin accent)
+ *   rose-*, pink-*, teal-*, indigo-* → darker, inverted variants
+ *
+ * So `bg-slate-950 text-white` now renders cream with chocolate text, and a
+ * `bg-amber-400 text-slate-950` button renders rust with cream text.
+ * The arcade game screens (.arcade-surface) restore the original dark palette
+ * so they still read like glowing CRT screens.
+ */
+
+@theme {
+  /* Neutrals: cream → espresso ink */
+  --color-slate-50: #1d130f;
+  --color-slate-100: #2b1d17;
+  --color-slate-200: #3a2a22;
+  --color-slate-300: #54433a;
+  --color-slate-400: #74635a;
+  --color-slate-500: #968579;
+  --color-slate-600: #c2b2a1;
+  --color-slate-700: #e6d8c3;
+  --color-slate-800: #f2e8d8;
+  --color-slate-900: #fffaf1;
+  --color-slate-950: #f7efe1;
+  --color-white: #1d130f;
+
+  /* Primary accent: tomato red */
+  --color-amber-50: #3d0b08;
+  --color-amber-100: #5a110c;
+  --color-amber-200: #7a1811;
+  --color-amber-300: #a91f16;
+  --color-amber-400: #d62f24;
+  --color-amber-500: #e2432f;
+  --color-amber-600: #ec6b55;
+  --color-amber-700: #f39a88;
+  --color-amber-800: #f8c4b8;
+  --color-amber-900: #fce0d8;
+  --color-amber-950: #fdf0eb;
+
+  /* Homepage palette */
+  --color-ink: #1d130f;
+  --color-ink-soft: #2b1d17;
+  --color-cream: #f7efe1;
+  --color-tomato: #d62f24;
+  --color-tomato-dark: #b3241b;
+  --color-mustard-300: #f8cd5a;
+  --color-mustard-400: #f4b223;
+  --color-mustard-500: #e39d0c;
+
+  --color-orange-50: #33100a;
+  --color-orange-100: #4f190a;
+  --color-orange-200: #6a220c;
+  --color-orange-300: #842b0e;
+  --color-orange-400: #9b300e;
+  --color-orange-500: #8f2a0b;
+  --color-orange-600: #c85a2e;
+  --color-orange-700: #dd8c63;
+  --color-orange-800: #edbb9e;
+  --color-orange-900: #f6dccb;
+  --color-orange-950: #fbede4;
+
+  /* Kitchen accent: pine teal */
+  --color-cyan-50: #0f3a3f;
+  --color-cyan-100: #14474d;
+  --color-cyan-200: #1a5860;
+  --color-cyan-300: #1f6870;
+  --color-cyan-400: #24737b;
+  --color-cyan-500: #3a8890;
+  --color-cyan-600: #66a8ad;
+  --color-cyan-700: #98c6c8;
+  --color-cyan-800: #c4dfdf;
+  --color-cyan-900: #e0efee;
+  --color-cyan-950: #eef6f4;
+
+  --color-teal-300: #2a6a62;
+  --color-teal-400: #317a70;
+  --color-teal-500: #3e8b80;
+
+  /* Success / admin accent: olive sage */
+  --color-emerald-50: #1e3a1a;
+  --color-emerald-100: #24461f;
+  --color-emerald-200: #2c5526;
+  --color-emerald-300: #35662e;
+  --color-emerald-400: #3f7436;
+  --color-emerald-500: #4e8443;
+  --color-emerald-600: #78a86c;
+  --color-emerald-700: #a5c69a;
+  --color-emerald-800: #cbe0c3;
+  --color-emerald-900: #e3eedd;
+  --color-emerald-950: #f0f6ec;
+
+  /* Errors / alerts: brick rose */
+  --color-rose-50: #4a0f17;
+  --color-rose-100: #5e131d;
+  --color-rose-200: #7a1a26;
+  --color-rose-300: #98202f;
+  --color-rose-400: #ad2737;
+  --color-rose-500: #c03a49;
+  --color-rose-600: #da6e79;
+  --color-rose-700: #e8a0a7;
+  --color-rose-800: #f2c9cd;
+  --color-rose-900: #f8e2e4;
+  --color-rose-950: #fcf0f1;
+
+  --color-pink-300: #94245a;
+  --color-pink-400: #a92d68;
+  --color-pink-500: #b93a76;
+
+  --color-indigo-300: #3f3f8a;
+  --color-indigo-400: #4a4a9e;
+  --color-indigo-500: #5858b0;
+
+  --color-background: #f7efe1;
+  --color-foreground: #2b1d17;
+}
+
+@theme inline {
+  --font-sans: var(--font-jakarta), system-ui, sans-serif;
+  --font-display: var(--font-anton), Impact, "Arial Narrow", sans-serif;
+  --font-mono: var(--font-mono), monospace;
+  --font-pixel: var(--font-silkscreen), monospace;
+}
+
+* {
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Visible keyboard focus on links and buttons. Text fields are left out: each one shows
+   its own focus state (border or soft ring), and an outline on the bare input sat
+   crooked inside its rounded box. */
+:where(a, button, [tabindex]):focus-visible {
+  outline: 3px solid var(--color-mustard-400);
+  outline-offset: 2px;
+  border-radius: 9999px;
+}
+:where(input, select, textarea):focus-visible {
+  outline: none;
+}
+
+html,
+body {
+  background: var(--color-background);
+  color: var(--color-foreground);
+  font-family: var(--font-jakarta), system-ui, sans-serif;
+  /* clip (not hidden) so position: sticky keeps working, e.g. the pinned hero */
+  overflow-x: clip;
+}
+
+/* Display type for every heading on the site: the same tall condensed face as the menu.
+   Anton has a single weight, so weight utilities (font-bold, font-black) are ignored
+   here instead of letting the browser smear a fake bold. */
+.font-display {
+  font-family: var(--font-anton), Impact, "Arial Narrow", sans-serif;
+  font-weight: 400;
+  text-transform: uppercase;
+  letter-spacing: 0.01em;
+}
+
+/* Tall condensed type for the menu's product grid */
+.font-condensed {
+  font-family: var(--font-anton), Impact, "Arial Narrow", sans-serif;
+  font-weight: 400;
+  letter-spacing: 0.01em;
+}
+
+/* Blocky pixel type for the arcade section */
+.font-pixel {
+  font-family: var(--font-silkscreen), monospace;
+  letter-spacing: 0.02em;
+}
+
+.font-mono-num {
+  font-family: var(--font-mono), monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Cream page with a faint paper grain */
+.bg-cafe-mesh {
+  background-color: #f7efe1;
+  background-image: radial-gradient(rgba(29, 19, 15, 0.05) 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+
+/* Little coffee-bean bullet used in section eyebrows */
+.bean-dot {
+  display: inline-block;
+  width: 0.55em;
+  height: 0.75em;
+  border-radius: 50%;
+  background: currentColor;
+  transform: rotate(35deg);
+  position: relative;
+}
+.bean-dot::after {
+  content: "";
+  position: absolute;
+  inset: 15% 46%;
+  border-radius: 2px;
+  background: #f7efe1;
+}
+
+/* Wavy "Order now"-style sticker badge */
+.sticker {
+  clip-path: polygon(
+    50% 0%, 61% 7%, 75% 4%, 80% 17%, 93% 21%, 92% 35%, 100% 46%, 94% 58%,
+    98% 72%, 86% 79%, 82% 93%, 68% 93%, 57% 100%, 45% 94%, 32% 99%, 24% 87%,
+    10% 85%, 9% 71%, 0% 60%, 6% 48%, 1% 34%, 13% 26%, 16% 12%, 30% 10%, 40% 2%
+  );
+}
+
+/* CRT scanline overlay for arcade screen */
+.crt-scanlines {
+  background: linear-gradient(
+    to bottom,
+    rgba(255, 255, 255, 0),
+    rgba(255, 255, 255, 0) 50%,
+    rgba(0, 0, 0, 0.22) 50%,
+    rgba(0, 0, 0, 0.22)
+  );
+  background-size: 100% 4px;
+}
+
+/*
+ * Smooth touch gameplay lock. The game screens keep the original neon-on-dark
+ * palette so overlays drawn on top of the canvas stay legible.
+ */
+.arcade-surface {
+  overscroll-behavior: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+
+  --color-white: #fff;
+  --color-slate-300: oklch(86.9% 0.022 252.894);
+  --color-slate-400: oklch(70.4% 0.04 256.788);
+  --color-slate-900: oklch(20.8% 0.042 265.755);
+  --color-slate-950: oklch(12.9% 0.042 264.695);
+  --color-amber-300: oklch(87.9% 0.169 91.605);
+  --color-amber-400: oklch(82.8% 0.189 84.429);
+  --color-amber-500: oklch(76.9% 0.188 70.08);
+  --color-orange-500: oklch(70.5% 0.213 47.604);
+  --color-cyan-300: oklch(86.5% 0.127 207.078);
+  --color-cyan-400: oklch(78.9% 0.154 211.53);
+  --color-cyan-500: oklch(71.5% 0.143 215.221);
+  --color-emerald-400: oklch(76.5% 0.177 163.223);
+  --color-emerald-500: oklch(69.6% 0.17 162.48);
+  --color-pink-400: oklch(71.8% 0.202 349.761);
+  --color-pink-500: oklch(65.6% 0.241 354.308);
+  --color-rose-400: oklch(71.2% 0.194 13.428);
+  --color-rose-500: oklch(64.5% 0.246 16.439);
+}
+
+/* Hide scrollbars cleanly for horizontal category pills */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Homepage motion: floating burgers, slowly turning pizza, ken-burns hero */
+@keyframes food-float {
+  0%, 100% { transform: translateY(0) rotate(-2deg); }
+  50% { transform: translateY(-16px) rotate(1deg); }
+}
+@keyframes slow-spin {
+  to { transform: rotate(360deg); }
+}
+@keyframes ken-burns {
+  from { transform: scale(1.04); }
+  to { transform: scale(1.14) translateX(-1.5%); }
+}
+@keyframes marquee {
+  to { transform: translateX(-50%); }
+}
+.food-float { animation: food-float 6s ease-in-out infinite; }
+.slow-spin { animation: slow-spin 40s linear infinite; }
+.ken-burns { animation: ken-burns 18s ease-in-out infinite alternate; }
+.marquee-track { animation: marquee 28s linear infinite; }
+
+/* Sparks drifting up off the grill (hero backdrop on larger screens) */
+@keyframes ember-rise {
+  0% { transform: translate(0, 0) scale(1); opacity: 0; }
+  12% { opacity: 1; }
+  100% { transform: translate(var(--ember-drift, 30px), -70vh) scale(0.3); opacity: 0; }
+}
+.ember {
+  position: absolute;
+  bottom: -10px;
+  border-radius: 9999px;
+  background: radial-gradient(circle, #ffd27a 0%, #f08a24 45%, transparent 70%);
+  box-shadow: 0 0 10px 2px rgba(240, 138, 36, 0.55);
+  animation: ember-rise var(--ember-time, 9s) linear infinite;
+  animation-delay: var(--ember-delay, 0s);
+  opacity: 0;
+}
+
+/* Fine film grain so large dark areas don't look flat */
+.film-grain {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E");
+  mix-blend-mode: overlay;
+}
+
+/* Arcade section: pixel stars that blink on and off */
+@keyframes pixel-twinkle {
+  0%, 100% { opacity: 0.15; }
+  50% { opacity: 1; }
+}
+.pixel-star {
+  position: absolute;
+  animation: pixel-twinkle var(--twinkle-time, 3s) steps(3, end) infinite;
+  animation-delay: var(--twinkle-delay, 0s);
+}
+
+/* Arcade section: sprites bob in hard pixel steps */
+@keyframes sprite-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-14px); }
+}
+.sprite-bob { animation: sprite-bob 2.4s steps(4, end) infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .food-float, .slow-spin, .ken-burns, .marquee-track, .pixel-star, .sprite-bob { animation: none; }
+  .ember { display: none; }
+}

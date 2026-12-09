@@ -1,0 +1,10 @@
+{
+  "name": "Coal & Coffee — Table Ordering & Retro Arcade",
+  "short_name": "Coal & Coffee",
+  "description": "Scan table QR, order with live kitchen ETA, and play retro arcade games while you wait.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#090b10",
+  "theme_color": "#f59e0b",
+  "orientation": "portrait"
+}

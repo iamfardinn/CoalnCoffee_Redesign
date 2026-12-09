@@ -1,0 +1,84 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { prisma } from "@/lib/prisma";
+import { getClientIp, rateLimit } from "@/lib/security";
+import {
+  MIN_PASSWORD_LENGTH,
+  hashPassword,
+  normalizeUsername,
+  startStaffSession,
+} from "@/lib/staffAuth";
+
+const setupSchema = z.object({
+  name: z.string().trim().min(1).max(60),
+  username: z
+    .string()
+    .trim()
+    .min(3)
+    .max(40)
+    .regex(/^[a-zA-Z0-9._-]+$/, "Use letters, numbers, dots, dashes or underscores."),
+  password: z.string().min(MIN_PASSWORD_LENGTH).max(200),
+});
+
+/**
+ * First-run only: creates the first manager account while no staff accounts
+ * exist, then signs them in. Once any account exists this endpoint refuses.
+ */
+export async function POST(request: Request) {
+  try {
+    const rl = await rateLimit(`staff-setup:${getClientIp(request)}`, 10, 900);
+    if (!rl.allowed) {
+      return NextResponse.json({ error: "Too many attempts. Please wait." }, { status: 429 });
+    }
+
+    const parsed = setupSchema.safeParse(await request.json().catch(() => null));
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      return NextResponse.json(
+        {
+          error:
+            issue?.path[0] === "password"
+              ? `Password must be at least ${MIN_PASSWORD_LENGTH} characters.`
+              : issue?.message || "Check the details and try again.",
+        },
+        { status: 400 }
+      );
+    }
+
+    const restaurant = await prisma.restaurant.findFirst();
+    if (!restaurant) {
+      return NextResponse.json({ error: "Restaurant is not set up yet." }, { status: 404 });
+    }
+
+    const passwordHash = await hashPassword(parsed.data.password);
+
+    // Check-and-create in one transaction so two people can't both become the first manager
+    const created = await prisma.$transaction(async (tx) => {
+      const existing = await tx.staffUser.count();
+      if (existing > 0) return null;
+      return tx.staffUser.create({
+        data: {
+          restaurantId: restaurant.id,
+          name: parsed.data.name,
+          username: normalizeUsername(parsed.data.username),
+          passwordHash,
+          role: "MANAGER",
+        },
+      });
+    });
+
+    if (!created) {
+      return NextResponse.json(
+        { error: "Setup is already done. Sign in with your account instead." },
+        { status: 409 }
+      );
+    }
+
+    const response = NextResponse.json({ staff: { name: created.name, role: created.role } });
+    await startStaffSession(created.id, response, request);
+    return response;
+  } catch (error) {
+    console.error("POST /api/staff/setup error:", error);
+    return NextResponse.json({ error: "Setup failed. Please try again." }, { status: 500 });
+  }
+}
