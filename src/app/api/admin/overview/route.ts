@@ -58,6 +58,8 @@ export async function GET() {
         tagline: restaurant.tagline,
         rushMode: restaurant.rushMode,
         idleUnlockMinutes: restaurant.idleUnlockMinutes,
+        duelDiscountPercent: restaurant.duelDiscountPercent,
+        duelDiscountMaxPoisha: restaurant.duelDiscountMaxPoisha,
       },
       metrics: {
         activeOrdersCount: openOrders,

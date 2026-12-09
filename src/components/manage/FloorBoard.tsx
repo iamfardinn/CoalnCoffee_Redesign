@@ -57,6 +57,8 @@ interface FloorTable {
   wrongCodes: number;
   codeWarning: boolean;
   totalPoisha: number;
+  /** Arcade duel prize taken off when the bill is closed */
+  duelDiscountPoisha: number;
   orders: FloorOrder[];
 }
 
@@ -399,6 +401,12 @@ export function FloorBoard() {
                       <span className="font-mono-num text-[10px] uppercase tracking-[0.2em] text-ink/55">Bill</span>
                       <span className="font-condensed text-2xl leading-none">{formatTaka(t.totalPoisha)}</span>
                     </div>
+                    {t.duelDiscountPoisha > 0 && (
+                      <div className="flex items-center justify-between rounded-lg bg-mustard-400/30 px-2 py-1 text-[11px] font-bold">
+                        <span>🏆 Arcade duel prize</span>
+                        <span className="font-mono-num">−{formatTaka(t.duelDiscountPoisha)}</span>
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <div className="text-[11px] text-ink/55 flex items-start gap-1.5">
@@ -432,8 +440,10 @@ export function FloorBoard() {
                 {t.booked && closing === t.id && (
                   <div className="mt-auto space-y-2">
                     <p className="text-[11px] text-ink/65 leading-snug">
-                      How did Table {t.tableNumber} pay {formatTaka(t.totalPoisha)}? Guests&apos; phones are signed
-                      out and the table gets a new code.
+                      How did Table {t.tableNumber} pay{" "}
+                      <strong>{formatTaka(t.totalPoisha - t.duelDiscountPoisha)}</strong>
+                      {t.duelDiscountPoisha > 0 ? ` (${formatTaka(t.duelDiscountPoisha)} duel prize taken off)` : ""}? Guests&apos;
+                      phones are signed out and the table gets a new code.
                     </p>
                     <div className="grid grid-cols-3 gap-1.5">
                       {PAYMENT_METHODS.map((m) => (

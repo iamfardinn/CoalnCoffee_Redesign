@@ -38,7 +38,12 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
         { status: 409 }
       );
     }
-    return NextResponse.json({ closed: true, paidOrders: result.paidOrders, amountPoisha: result.amountPoisha });
+    return NextResponse.json({
+      closed: true,
+      paidOrders: result.paidOrders,
+      amountPoisha: result.amountPoisha,
+      discountPoisha: result.discountPoisha,
+    });
   } catch (error) {
     if (error instanceof Error && error.message === "BILL_CHANGED") {
       return NextResponse.json(

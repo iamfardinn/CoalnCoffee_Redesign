@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireStaffApi } from "@/lib/staffAuth";
 import { OTP_TABLE_WARNING_AT, recentWrongCodes, refreshTables } from "@/lib/tableFlow";
+import { takeDuelPrize } from "@/lib/duel";
 
 /**
  * The floor: every table with its code, whether it's booked, and the orders on
@@ -44,11 +45,24 @@ export async function GET() {
       ordersByTable.set(o.tableId, list);
     }
 
+    // Arcade duel prize each table will get when its bill is closed (same rule as closing)
+    const prizes = new Map<string, number>();
+    for (const [tableId, bill] of ordersByTable) {
+      const served = bill.filter((o) => o.status === "SERVED");
+      if (served.length === 0) continue;
+      const subtotal = served.reduce((s, o) => s + o.totalPoisha, 0);
+      const since = new Date(Math.min(...served.map((o) => o.createdAt.getTime())));
+      const prize = await takeDuelPrize(prisma, tableId, subtotal, since);
+      if (prize) prizes.set(tableId, prize.discountPoisha);
+    }
+
     const floor = tables.map((t) => {
       const state = states.get(t.id);
       const bill = ordersByTable.get(t.id) ?? [];
       const wrong = wrongCodes.get(t.id) ?? 0;
       return {
+        /** Arcade duel prize to take off when the bill is closed */
+        duelDiscountPoisha: prizes.get(t.id) ?? 0,
         ...t,
         otp: state?.otpCode ?? null,
         booked: state?.booked ?? false,

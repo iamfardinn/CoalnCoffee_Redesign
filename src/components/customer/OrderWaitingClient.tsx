@@ -12,10 +12,13 @@ import {
   ChevronUp,
   Clock,
   Flame,
+  Gamepad2,
   Sparkles,
+  Swords,
   UtensilsCrossed,
 } from "lucide-react";
-import { RetroArcadeHub } from "@/components/arcade/RetroArcadeHub";
+import { ArcadeScreen } from "@/components/arcade/ArcadeScreen";
+import { useDuel } from "@/components/arcade/useDuel";
 import { sfx } from "@/lib/sound";
 import { SlidingNumber } from "@/components/ui/text-effects";
 import { useTableHeartbeat } from "@/lib/useTableHeartbeat";
@@ -41,7 +44,26 @@ export function OrderWaitingClient({
   qrSlug: string;
   orderId: string;
 }) {
-  const { soundEnabled } = useCartStore();
+  const { soundEnabled, guestAlias } = useCartStore();
+  const duel = useDuel(true);
+  const [arcadeOpen, setArcadeOpen] = useState(false);
+
+  // The arcade opens by itself once per order, right after ordering
+  useEffect(() => {
+    const key = `cc_arcade_shown_${orderId}`;
+    if (window.sessionStorage.getItem(key)) return;
+    const t = setTimeout(() => {
+      window.sessionStorage.setItem(key, "1");
+      setArcadeOpen(true);
+    }, 1200);
+    return () => clearTimeout(t);
+  }, [orderId]);
+
+  const current = duel.lobby?.current;
+  const invitedBy =
+    current?.status === "INVITED" && current.opponent.tableId === duel.lobby?.myTableId
+      ? current.challenger.tableNumber
+      : null;
   const [order, setOrder] = useState<OrderDTO | null>(null);
   const [loading, setLoading] = useState(true);
   const [sseConnected, setSseConnected] = useState(false);
@@ -372,13 +394,58 @@ export function OrderWaitingClient({
           </AnimatePresence>
         </section>
 
-        {/* Arcade */}
-        <RetroArcadeHub
-          tableNumber={order.tableNumber}
-          defaultAlias={order.guestAlias || undefined}
-          pausedByFoodReady={isFoodReady && !readyBannerDismissed}
-        />
+        {/* Arcade: a challenge from another table shows here too */}
+        {invitedBy && !arcadeOpen && (
+          <motion.button
+            type="button"
+            onClick={() => setArcadeOpen(true)}
+            initial={{ scale: 0.95, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            className="w-full rounded-[24px] bg-tomato text-cream p-4 flex items-center gap-3 text-left shadow-[0_20px_40px_-20px_rgba(214,47,36,0.9)]"
+          >
+            <Swords className="w-8 h-8 shrink-0" />
+            <span>
+              <span className="block font-display text-2xl leading-none">Table {invitedBy} challenges you!</span>
+              <span className="block text-xs text-cream/85 mt-1">Tap to open the arcade and accept.</span>
+            </span>
+          </motion.button>
+        )}
+
+        <button
+          type="button"
+          onClick={() => setArcadeOpen(true)}
+          className="group w-full relative overflow-hidden rounded-[28px] bg-ink text-cream p-6 text-left shadow-[0_30px_60px_-30px_rgba(29,19,15,0.9)]"
+        >
+          <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_90%_10%,rgba(250,204,21,0.28),transparent_55%)]" />
+          <div className="relative flex items-center justify-between gap-4">
+            <div>
+              <div className="flex items-center gap-2 font-mono-num text-[10px] uppercase tracking-[0.22em] text-mustard-400">
+                <Gamepad2 className="w-3.5 h-3.5" /> Play while it cooks
+              </div>
+              <h2 className="font-display text-5xl leading-none mt-1">The arcade</h2>
+              <p className="text-sm text-cream/70 mt-2 max-w-sm">
+                Race other tables in Rickshaw Rush, or play solo. Your order stays on top of the screen.
+              </p>
+            </div>
+            <span className="shrink-0 w-14 h-14 rounded-2xl bg-mustard-400 text-ink flex items-center justify-center group-hover:scale-105 transition-transform">
+              <Swords className="w-7 h-7" />
+            </span>
+          </div>
+        </button>
       </main>
+
+      <ArcadeScreen
+        open={arcadeOpen}
+        onClose={() => setArcadeOpen(false)}
+        orderNumber={order.orderNumber}
+        tableNumber={order.tableNumber}
+        status={order.status}
+        remainingSec={cooking ? remainingSec : null}
+        foodReady={isFoodReady && !readyBannerDismissed}
+        onFoodSeen={() => setReadyBannerDismissed(true)}
+        duel={duel}
+        alias={(guestAlias || order.guestAlias || `T${order.tableNumber}`).slice(0, 12)}
+      />
     </div>
   );
 }

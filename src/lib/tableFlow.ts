@@ -4,6 +4,7 @@ import { emitCafeEvent } from "./events";
 import { store } from "./redis";
 import { DEFAULT_IDLE_UNLOCK_MINUTES, OTP_LOCKOUT } from "./security";
 import { OPEN_ORDER_STATUSES, type PaymentMethod } from "./orderStatus";
+import { takeDuelPrize } from "./duel";
 
 export { ORDER_STATUSES, OPEN_ORDER_STATUSES, canTransition, type OrderStatus } from "./orderStatus";
 
@@ -236,7 +237,14 @@ export async function recentWrongCodes(tableIds: string[]): Promise<Map<string, 
 }
 
 export type CloseBillResult =
-  | { ok: true; paidOrders: number; amountPoisha: number; paymentId: string | null }
+  | {
+      ok: true;
+      paidOrders: number;
+      /** What the guests pay, after any arcade duel prize */
+      amountPoisha: number;
+      discountPoisha: number;
+      paymentId: string | null;
+    }
   | { ok: false; reason: "NOT_FOUND" }
   | { ok: false; reason: "OPEN_ORDERS"; openOrders: number };
 
@@ -266,22 +274,36 @@ export async function closeTableBill(
 
     const served = await tx.order.findMany({
       where: { tableId, paidAt: null, status: "SERVED" },
-      select: { id: true, totalPoisha: true },
+      select: { id: true, totalPoisha: true, createdAt: true },
     });
-    const amountPoisha = served.reduce((sum, o) => sum + o.totalPoisha, 0);
+    const subtotalPoisha = served.reduce((sum, o) => sum + o.totalPoisha, 0);
 
     let paymentId: string | null = null;
+    let discountPoisha = 0;
     if (served.length > 0) {
+      // An arcade duel won during this visit takes a prize off the bill (once)
+      const visitStart = new Date(Math.min(...served.map((o) => o.createdAt.getTime())));
+      const prize = await takeDuelPrize(tx, tableId, subtotalPoisha, visitStart);
+      discountPoisha = prize?.discountPoisha ?? 0;
+
       const payment = await tx.payment.create({
         data: {
           restaurantId: closedBy.restaurantId,
           tableId,
-          amountPoisha,
+          amountPoisha: subtotalPoisha - discountPoisha,
+          discountPoisha,
           method: closedBy.method,
           staffId: closedBy.staffId,
         },
       });
       paymentId = payment.id;
+      if (prize) {
+        const used = await tx.arcadeDuel.updateMany({
+          where: { id: prize.duelId, prizePaymentId: null },
+          data: { prizePaymentId: payment.id },
+        });
+        if (used.count !== 1) throw new Error("BILL_CHANGED");
+      }
       const paid = await tx.order.updateMany({
         where: { id: { in: served.map((o) => o.id) }, paidAt: null, status: "SERVED" },
         data: { paidAt: now, paymentId },
@@ -304,7 +326,8 @@ export async function closeTableBill(
     return {
       ok: true as const,
       paidOrders: served.length,
-      amountPoisha,
+      amountPoisha: subtotalPoisha - discountPoisha,
+      discountPoisha,
       paymentId,
       sessionIds: sessions.map((s) => s.id),
     };
@@ -321,6 +344,7 @@ export async function closeTableBill(
     ok: true,
     paidOrders: result.paidOrders,
     amountPoisha: result.amountPoisha,
+    discountPoisha: result.discountPoisha,
     paymentId: result.paymentId,
   };
 }

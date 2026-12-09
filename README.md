@@ -34,12 +34,18 @@ Built with **Next.js 16 (App Router)**, **React 19**, **TypeScript**, **Prisma**
 - **Live ETAs:** every dish shows a time estimate that reacts to how busy each kitchen station is right now.
 - **Table code check:** the first order needs the 4-digit code the waiter reads out, which proves the guest is really at that table.
 - **Live order tracking:** a countdown on the phone updates the moment the kitchen starts, finishes or adjusts the order.
-- **Retro arcade:** Snake, Brick Breaker, Space Invaders, Night Grind and Rickshaw Rush, with a daily leaderboard (Dhaka time).
+- **Big-screen arcade:** after ordering, a full-screen arcade opens with the order's progress strip on top. It pauses with a big alert when the food is ready.
+- **Table vs table duels:** a guest challenges another booked table to 90 seconds of Rickshaw Rush (Dhaka traffic, coffee deliveries, a horn). Both tables drive the same seeded road, the rival's best driver shows as a ghost, and each table's best driver counts.
+- **Solo arcade:** Rickshaw Rush, Night Grind, Snake, Brick Breaker and Space Invaders, with a daily leaderboard (Dhaka time).
+
+### For the café
+- **Café TV (`/tv`):** a full-screen board for a wall TV: live duels with big scores, open challenges, tonight's table standings and today's best runs. No sign-in; it only reads.
+- **Duel prize (optional):** a manager can give the winning table a % off its bill, with a cap. It is **off (0%) by default**. The waiter sees the prize on the floor panel, and it comes off once, when the bill is closed (recorded as `Payment.discountPoisha`).
 
 ### For staff
 - **Floor panel (`/waiter`):** table codes to read out, new orders to confirm, ready food to serve, and bills to close as cash, card or bKash. A warning shows when someone keeps typing wrong codes at a table.
 - **Kitchen display (`/kitchen`):** confirmed orders by station (main kitchen, grill, fryer, beverage), start/ready buttons, ETA adjustments, rush mode, quick 86 / restock, and 80 mm kitchen tickets (print one, or auto-print each new order).
-- **Admin panel (`/admin`):** tables and printable QR codes, menu and stock in taka, staff accounts with roles, table-code settings, today's paid takings and the arcade leaderboard.
+- **Admin panel (`/admin`):** tables and printable QR codes, menu and stock in taka, staff accounts with roles, table-code settings, the duel prize, today's paid takings and the arcade leaderboard.
 
 ---
 
@@ -103,6 +109,9 @@ erDiagram
     Restaurant ||--o{ StaffUser : employs
     Restaurant ||--o{ Payment : takes
     Restaurant ||--o{ ArcadeScore : records
+    Restaurant ||--o{ ArcadeDuel : hosts
+    Table ||--o{ ArcadeDuel : "challenges / is challenged"
+    ArcadeDuel ||--o{ ArcadeDuelEntry : "one per phone"
     StaffUser ||--o{ StaffSession : "signs in with"
     StaffUser ||--o{ Payment : "closes bill"
     Table ||--o{ TableSession : "guest phones"
@@ -140,6 +149,23 @@ stateDiagram-v2
 ```
 
 Managers can make every move. A cancelled order's portions go back into stock. A bill can only be closed when every order on the table is served or cancelled: the served orders are marked paid with one **Payment** record (amount, cash/card/bKash, and who took it), the guests' phones are signed out, and the table gets a new code for the next guests. All of this happens in one database transaction.
+
+### Arcade duel lifecycle
+
+```mermaid
+stateDiagram-v2
+    [*] --> INVITED: verified guest challenges a booked table
+    INVITED --> LIVE: other table accepts (6 s countdown, 90 s round)
+    INVITED --> DECLINED: other table says not now
+    INVITED --> CANCELLED: challenger cancels
+    INVITED --> EXPIRED: no answer in 120 s
+    LIVE --> FINISHED: round ends (+6 s grace for last scores)
+    FINISHED --> [*]: winner's prize is used once at bill close
+```
+
+- Every phone sends its run about once a second; the table's score is its best driver's score. Live scores go to both tables through the guest SSE stream.
+- Scores above `400 + 110 × seconds played` are refused, and nothing counts before the start or after the end. Duels settle lazily whenever the lobby or the TV board is read, so no background job is needed.
+- The prize % and cap are copied onto the duel when it finishes, so a later change in Admin does not change prizes already won. Only a duel won during the current visit (after the table's first served order on this bill) counts, and only one prize applies per bill.
 
 ---
 
