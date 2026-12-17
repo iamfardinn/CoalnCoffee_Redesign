@@ -22,19 +22,21 @@ interface RetroArcadeHubProps {
   tableNumber: string;
   defaultAlias?: string;
   pausedByFoodReady: boolean;
+  /** Full-screen arcade: bigger Rickshaw Rush canvas */
+  big?: boolean;
 }
 
 /** The two big games lead; the three classics follow. */
 const GAMES: Array<{ id: GameId; label: string; tag: string; emoji: string; featured?: boolean }> = [
+  { id: "rickshaw", label: "Rickshaw Rush", tag: "Dhaka traffic · duel game", emoji: "🛺", featured: true },
   { id: "grind", label: "Night Grind", tag: "Survive the waves", emoji: "☕", featured: true },
-  { id: "rickshaw", label: "Rickshaw Rush", tag: "Rush-hour dodger", emoji: "🛺", featured: true },
   { id: "invaders", label: "Invaders", tag: "Classic", emoji: "👾" },
   { id: "snake", label: "Snake", tag: "Classic", emoji: "🐍" },
   { id: "breaker", label: "Breaker", tag: "Classic", emoji: "🧱" },
 ];
 
-export function RetroArcadeHub({ tableNumber, defaultAlias, pausedByFoodReady }: RetroArcadeHubProps) {
-  const [activeGame, setActiveGame] = useState<GameId>("grind");
+export function RetroArcadeHub({ tableNumber, defaultAlias, pausedByFoodReady, big }: RetroArcadeHubProps) {
+  const [activeGame, setActiveGame] = useState<GameId>("rickshaw");
   const [liveScore, setLiveScore] = useState(0);
   const [best, setBest] = useState<Partial<Record<GameId, number>>>({});
   const [showLeaderboard, setShowLeaderboard] = useState(false);
@@ -257,7 +259,9 @@ export function RetroArcadeHub({ tableNumber, defaultAlias, pausedByFoodReady }:
               className="w-full flex justify-center"
             >
               {activeGame === "grind" && <NightGrindGame {...gameProps} onGameOver={(s) => handleGameOver("grind", s)} />}
-              {activeGame === "rickshaw" && <RickshawRushGame {...gameProps} onGameOver={(s) => handleGameOver("rickshaw", s)} />}
+              {activeGame === "rickshaw" && (
+                <RickshawRushGame {...gameProps} big={big} onGameOver={(s) => handleGameOver("rickshaw", s)} />
+              )}
               {activeGame === "snake" && <SnakeGame {...gameProps} onGameOver={(s) => handleGameOver("snake", s)} />}
               {activeGame === "breaker" && <BrickBreakerGame {...gameProps} onGameOver={(s) => handleGameOver("breaker", s)} />}
               {activeGame === "invaders" && <SpaceInvadersGame {...gameProps} onGameOver={(s) => handleGameOver("invaders", s)} />}

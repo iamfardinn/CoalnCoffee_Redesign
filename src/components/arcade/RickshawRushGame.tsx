@@ -1,23 +1,56 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Play, RotateCcw } from "lucide-react";
+import { Megaphone, Play, RotateCcw } from "lucide-react";
 import { sfx } from "@/lib/sound";
+import { DUEL_CRASH_PENALTY, seededRandom } from "@/lib/duelRules";
+
+/** Live position of the rival table's best driver (duel mode) */
+export interface RivalGhost {
+  distance: number;
+  laneX: number;
+  score: number;
+  label: string;
+}
+
+export interface DuelClock {
+  /** Round start and end, in this phone's clock (server time + offset) */
+  startsAtMs: number;
+  endsAtMs: number;
+}
 
 interface RickshawRushProps {
   paused: boolean;
   soundEnabled: boolean;
   onScoreChange: (score: number) => void;
   onGameOver: (finalScore: number) => void;
+  /** Same seed → same traffic on every phone (duels). Random when left out. */
+  seed?: number;
+  /** Duel mode: timed round, no lives (a crash costs points), starts on its own */
+  duel?: DuelClock;
+  rival?: RivalGhost | null;
+  /** Duel mode: called about once a second with the run's state */
+  onTick?: (state: { score: number; distance: number; laneX: number }) => void;
+  /** Bigger canvas for the full-screen arcade */
+  big?: boolean;
 }
 
 /*
- * Rickshaw Rush: an endless top-down traffic dodger set on a busy city road.
- * The player's car is faster than everything else; the traffic is driven by a
- * small AI: vehicles keep their lane, slow down behind slower ones, signal and
- * overtake when the next lane is clear, rickshaws wobble and swerve, buses
- * barge across with a honk, and electric cars weave through the gaps.
+ * Rickshaw Rush: a top-down traffic game on a busy Dhaka road. You drive the
+ * Coal & Coffee delivery car: dodge rickshaws, CNGs, buses and electric cars,
+ * pick up ৳ fares and hot coffee deliveries, and use the horn to clear slow
+ * traffic. The traffic is driven by a small AI: vehicles keep their lane, slow
+ * down behind slower ones, signal and overtake when the next lane is clear,
+ * rickshaws wobble and swerve, and buses barge across with a honk.
+ *
+ * Solo: 3 lives, endless. Duel: a timed round on the same road as the rival
+ * table, a crash costs points, and the rival's best driver shows as a ghost.
  */
+
+/** Frames the horn needs to recharge (60 = 1 s) */
+const HORN_COOLDOWN = 240;
+/** How far ahead (px) the horn reaches */
+const HORN_RANGE = 170;
 
 const W = 324;
 const H = 340;
@@ -74,6 +107,8 @@ interface Coin {
   x: number;
   y: number;
   taken: boolean;
+  /** A hot coffee delivery is worth more than a fare */
+  coffee: boolean;
 }
 
 interface Popup {
@@ -86,7 +121,7 @@ interface Popup {
 
 const laneCenter = (lane: number) => SIDEWALK + LANE_W * lane + LANE_W / 2;
 
-function pickKind(distance: number): Kind {
+function pickKind(distance: number, random: () => number): Kind {
   // Buses and electric cars show up more as the run goes on
   const late = Math.min(1, distance / 6000);
   const weights: Record<Kind, number> = {
@@ -96,7 +131,7 @@ function pickKind(distance: number): Kind {
     ev: KINDS.ev.weight * (0.4 + late),
   };
   const total = Object.values(weights).reduce((a, b) => a + b, 0);
-  let r = Math.random() * total;
+  let r = random() * total;
   for (const k of Object.keys(weights) as Kind[]) {
     r -= weights[k];
     if (r <= 0) return k;
@@ -117,8 +152,15 @@ function overlaps(
   return Math.abs(ax - bx) * 2 < aw + bw && Math.abs(ay - by) * 2 < ah + bh;
 }
 
-function freshState() {
+function freshState(seed?: number) {
+  const base = seed ?? Math.floor(Math.random() * 2_147_483_647);
   return {
+    /** Traffic and pickups: the same for every phone with the same seed */
+    spawnRng: seededRandom(base),
+    /** Traffic behaviour (swerves, overtakes) */
+    aiRng: seededRandom(base ^ 0x5bd1e995),
+    horn: 0,
+    hornWave: 0,
     x: laneCenter(1),
     targetX: laneCenter(1),
     speed: 3.2,
@@ -318,17 +360,71 @@ function drawBlinker(ctx: CanvasRenderingContext2D, v: Vehicle, frame: number) {
   ctx.fill();
 }
 
+function drawGhost(ctx: CanvasRenderingContext2D, x: number, y: number, label: string) {
+  ctx.save();
+  ctx.globalAlpha = 0.42;
+  ctx.translate(x, y);
+  ctx.fillStyle = "#22d3ee";
+  ctx.shadowColor = "#22d3ee";
+  ctx.shadowBlur = 14;
+  ctx.beginPath();
+  ctx.roundRect(-PLAYER_W / 2 + 1, -PLAYER_H / 2, PLAYER_W - 2, PLAYER_H, 8);
+  ctx.fill();
+  ctx.restore();
+  ctx.save();
+  ctx.globalAlpha = 0.9;
+  ctx.fillStyle = "#22d3ee";
+  ctx.font = "bold 10px monospace";
+  ctx.textAlign = "center";
+  ctx.fillText(label, x, y - PLAYER_H / 2 - 6);
+  ctx.restore();
+}
+
+function drawCoffee(ctx: CanvasRenderingContext2D, x: number, y: number, frame: number) {
+  ctx.save();
+  ctx.translate(x, y);
+  // Steam
+  ctx.strokeStyle = "rgba(255,255,255,0.7)";
+  ctx.lineWidth = 1.5;
+  for (const dx of [-3, 3]) {
+    ctx.beginPath();
+    ctx.moveTo(dx, -9);
+    ctx.quadraticCurveTo(dx + Math.sin(frame / 6 + dx) * 3, -14, dx, -19);
+    ctx.stroke();
+  }
+  // Takeaway cup
+  ctx.fillStyle = "#fff7ed";
+  ctx.beginPath();
+  ctx.moveTo(-7, -8);
+  ctx.lineTo(7, -8);
+  ctx.lineTo(5, 9);
+  ctx.lineTo(-5, 9);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = "#7c2d12";
+  ctx.fillRect(-8, -10, 16, 3);
+  ctx.fillStyle = "#d62f24";
+  ctx.fillRect(-6, -1, 12, 4);
+  ctx.restore();
+}
+
 export function RickshawRushGame({
   paused,
   soundEnabled,
   onScoreChange,
   onGameOver,
+  seed,
+  duel,
+  rival,
+  onTick,
+  big,
 }: RickshawRushProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [status, setStatus] = useState<"IDLE" | "PLAYING" | "GAMEOVER">("IDLE");
   const [finalScore, setFinalScore] = useState(0);
+  const [hornReady, setHornReady] = useState(true);
 
-  const stateRef = useRef(freshState());
+  const stateRef = useRef(freshState(seed));
   const statusRef = useRef(status);
   const pausedRef = useRef(paused);
   const soundRef = useRef(soundEnabled);
@@ -336,6 +432,11 @@ export function RickshawRushGame({
   // game loop starts once and never restarts mid-game
   const onScoreRef = useRef(onScoreChange);
   const onOverRef = useRef(onGameOver);
+  const onTickRef = useRef(onTick);
+  const duelRef = useRef(duel);
+  const seedRef = useRef(seed);
+  // The rival's ghost moves on between its once-a-second updates
+  const ghostRef = useRef<{ distance: number; laneX: number; shownX: number; label: string } | null>(null);
 
   useEffect(() => {
     statusRef.current = status;
@@ -343,21 +444,56 @@ export function RickshawRushGame({
     soundRef.current = soundEnabled;
     onScoreRef.current = onScoreChange;
     onOverRef.current = onGameOver;
-  }, [status, paused, soundEnabled, onScoreChange, onGameOver]);
+    onTickRef.current = onTick;
+    duelRef.current = duel;
+    seedRef.current = seed;
+  }, [status, paused, soundEnabled, onScoreChange, onGameOver, onTick, duel, seed]);
+
+  useEffect(() => {
+    if (!rival) {
+      ghostRef.current = null;
+      return;
+    }
+    const g = ghostRef.current;
+    ghostRef.current = {
+      distance: rival.distance,
+      laneX: rival.laneX || laneCenter(1),
+      shownX: g?.shownX ?? (rival.laneX || laneCenter(1)),
+      label: rival.label,
+    };
+  }, [rival]);
 
   const startGame = useCallback(() => {
-    stateRef.current = freshState();
-    onScoreChange(0);
+    stateRef.current = freshState(seedRef.current);
+    onScoreRef.current(0);
     statusRef.current = "PLAYING";
     setStatus("PLAYING");
+    setHornReady(true);
     sfx.horn(soundRef.current);
-  }, [onScoreChange]);
+  }, []);
+
+  // Duel: the round starts on its own at the agreed time (a late joiner starts at once)
+  useEffect(() => {
+    if (!duel || status !== "IDLE") return;
+    const wait = Math.max(0, duel.startsAtMs - Date.now());
+    const t = setTimeout(() => {
+      if (Date.now() < duel.endsAtMs) startGame();
+    }, wait);
+    return () => clearTimeout(t);
+  }, [duel, status, startGame]);
 
   const steerLane = useCallback((dir: -1 | 1) => {
     const s = stateRef.current;
     const current = Math.round((s.targetX - SIDEWALK - LANE_W / 2) / LANE_W);
     const next = Math.max(0, Math.min(LANES - 1, current + dir));
     s.targetX = laneCenter(next);
+  }, []);
+
+  /** Horn: asks the game loop to clear slow traffic just ahead in your lane. */
+  const hornRequestRef = useRef(false);
+  const honk = useCallback(() => {
+    if (statusRef.current !== "PLAYING" || pausedRef.current) return;
+    hornRequestRef.current = true;
   }, []);
 
   useEffect(() => {
@@ -371,10 +507,14 @@ export function RickshawRushGame({
         e.preventDefault();
         steerLane(1);
       }
+      if (e.key === " " || e.key === "ArrowUp" || e.key === "h") {
+        e.preventDefault();
+        honk();
+      }
     };
     window.addEventListener("keydown", down);
     return () => window.removeEventListener("keydown", down);
-  }, [steerLane]);
+  }, [steerLane, honk]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -390,18 +530,39 @@ export function RickshawRushGame({
       stateRef.current.popups.push({ x, y, text, color, life: 45 });
     };
 
+    const currentScore = () => {
+      const s = stateRef.current;
+      return Math.max(0, s.score + Math.floor(s.distance / 40));
+    };
+
+    const endRun = () => {
+      const total = currentScore();
+      statusRef.current = "GAMEOVER";
+      setStatus("GAMEOVER");
+      setFinalScore(total);
+      sfx.gameOver(soundRef.current);
+      onScoreRef.current(total);
+      const s = stateRef.current;
+      onTickRef.current?.({ score: total, distance: Math.floor(s.distance), laneX: s.x });
+      onOverRef.current(total);
+    };
+
     const spawnVehicle = () => {
       const s = stateRef.current;
-      const kind = pickKind(s.distance);
+      const rnd = s.spawnRng;
+      const kind = pickKind(s.distance, rnd);
       const spec = KINDS[kind];
       // Never fill every lane near the top: always leave the player a way through
       const blocked = new Set(
         s.vehicles.filter((v) => v.y < 120).flatMap((v) => [v.lane, v.targetLane])
       );
       const free = [...Array(LANES).keys()].filter((l) => !blocked.has(l));
+      const lanePick = rnd();
+      const basePace = spec.pace * (0.9 + rnd() * 0.2);
+      const wobble = rnd() * Math.PI * 2;
+      const colorPick = rnd();
       if (free.length <= 1) return;
-      const lane = free[Math.floor(Math.random() * free.length)];
-      const basePace = spec.pace * (0.9 + Math.random() * 0.2);
+      const lane = free[Math.floor(lanePick * free.length)];
       s.vehicles.push({
         id: s.nextId++,
         kind,
@@ -412,11 +573,11 @@ export function RickshawRushGame({
         pace: basePace,
         basePace,
         signal: 0,
-        wobble: Math.random() * Math.PI * 2,
+        wobble,
         color:
           kind === "bus"
-            ? BUS_COLORS[Math.floor(Math.random() * BUS_COLORS.length)]
-            : HOOD_COLORS[Math.floor(Math.random() * HOOD_COLORS.length)],
+            ? BUS_COLORS[Math.floor(colorPick * BUS_COLORS.length)]
+            : HOOD_COLORS[Math.floor(colorPick * HOOD_COLORS.length)],
         passed: false,
         spin: 0,
       });
@@ -445,6 +606,7 @@ export function RickshawRushGame({
 
     const driveTraffic = (dt: number) => {
       const s = stateRef.current;
+      const rnd = s.aiRng;
       for (const v of s.vehicles) {
         const spec = KINDS[v.kind];
         if (v.spin > 0) {
@@ -474,8 +636,8 @@ export function RickshawRushGame({
           }
         } else if (v.targetLane === v.lane) {
           if (blocked) {
-            // Try to overtake: left first, then right
-            const options = [v.lane - 1, v.lane + 1].sort(() => Math.random() - 0.5);
+            // Try to overtake: left or right first, at random
+            const options = rnd() < 0.5 ? [v.lane - 1, v.lane + 1] : [v.lane + 1, v.lane - 1];
             const choice = options.find((l) => laneClear(v, l));
             if (choice !== undefined && v.y > 0) {
               v.targetLane = choice;
@@ -490,13 +652,8 @@ export function RickshawRushGame({
           } else {
             v.pace += (v.basePace - v.pace) * 0.02 * dt;
             // Rickshaws sometimes swerve on their own
-            if (
-              v.kind === "rickshaw" &&
-              v.y > 30 &&
-              v.y < H - 140 &&
-              Math.random() < 0.004 * dt
-            ) {
-              const l = v.lane + (Math.random() < 0.5 ? -1 : 1);
+            if (v.kind === "rickshaw" && v.y > 30 && v.y < H - 140 && rnd() < 0.004 * dt) {
+              const l = v.lane + (rnd() < 0.5 ? -1 : 1);
               if (laneClear(v, l)) {
                 v.targetLane = l;
                 v.signal = 10;
@@ -522,25 +679,62 @@ export function RickshawRushGame({
       frame++;
       const s = stateRef.current;
       const running = statusRef.current === "PLAYING" && !pausedRef.current;
+      const duelClock = duelRef.current;
 
-      if (running) {
+      // Duel: the round ends at the agreed time, paused or not
+      if (statusRef.current === "PLAYING" && duelClock && Date.now() >= duelClock.endsAtMs) {
+        endRun();
+      }
+
+      if (running && statusRef.current === "PLAYING") {
         s.speed = Math.min(8, 3.2 + s.distance / 1400);
         s.distance += s.speed * dt;
         s.dash += s.speed * dt;
         s.x += (s.targetX - s.x) * 0.22 * dt;
         if (s.invincible > 0) s.invincible -= dt;
         if (s.shake > 0) s.shake -= dt;
+        if (s.hornWave > 0) s.hornWave -= dt;
+        if (s.horn > 0) {
+          s.horn -= dt;
+          if (s.horn <= 0) setHornReady(true);
+        }
+        if (hornRequestRef.current) {
+          hornRequestRef.current = false;
+          if (s.horn <= 0) {
+            // Slow traffic just ahead in your lane moves aside if it can
+            s.horn = HORN_COOLDOWN;
+            s.hornWave = 24;
+            setHornReady(false);
+            sfx.horn(soundRef.current);
+            const playerLane = Math.round((s.x - SIDEWALK - LANE_W / 2) / LANE_W);
+            for (const v of s.vehicles) {
+              if (v.spin > 0 || v.lane !== playerLane) continue;
+              if (v.y > PLAYER_Y || PLAYER_Y - v.y > HORN_RANGE) continue;
+              const side = [playerLane - 1, playerLane + 1].filter((l) => l >= 0 && l < LANES);
+              const free = side.find(
+                (l) => !s.vehicles.some((o) => o !== v && (o.lane === l || o.targetLane === l) && Math.abs(o.y - v.y) < 70)
+              );
+              if (free !== undefined) {
+                v.targetLane = free;
+                v.lane = free;
+                v.signal = 0;
+              }
+            }
+            addPopup(s.x, PLAYER_Y - 40, "PEEP PEEP!", "#fde68a");
+          }
+        }
 
         s.spawnIn -= dt;
         if (s.spawnIn <= 0) {
           spawnVehicle();
-          s.spawnIn = Math.max(18, 58 - s.distance / 160) * (0.7 + Math.random() * 0.6);
+          s.spawnIn = Math.max(18, 58 - s.distance / 160) * (0.7 + s.spawnRng() * 0.6);
         }
         s.coinIn -= dt;
         if (s.coinIn <= 0) {
-          const lane = Math.floor(Math.random() * LANES);
-          s.coins.push({ x: laneCenter(lane), y: -20, taken: false });
-          s.coinIn = 90 + Math.random() * 120;
+          const lane = Math.floor(s.spawnRng() * LANES);
+          const coffee = s.spawnRng() < 0.22;
+          s.coins.push({ x: laneCenter(lane), y: -20, taken: false, coffee });
+          s.coinIn = 90 + s.spawnRng() * 120;
         }
 
         driveTraffic(dt);
@@ -548,12 +742,12 @@ export function RickshawRushGame({
         for (const c of s.coins) c.y += s.speed * dt;
         s.coins = s.coins.filter((c) => !c.taken && c.y < H + 20);
 
-        // Coins
+        // Fares and coffee deliveries
         for (const c of s.coins) {
-          if (overlaps(s.x, PLAYER_Y, PLAYER_W, PLAYER_H, c.x, c.y, 16, 16)) {
+          if (overlaps(s.x, PLAYER_Y, PLAYER_W, PLAYER_H, c.x, c.y, 16, 18)) {
             c.taken = true;
-            s.score += 50;
-            addPopup(c.x, c.y, "+৳50", "#facc15");
+            s.score += c.coffee ? 100 : 50;
+            addPopup(c.x, c.y, c.coffee ? "HOT DELIVERY +100" : "+৳50", c.coffee ? "#fb923c" : "#facc15");
             sfx.coin(soundRef.current);
           }
         }
@@ -568,19 +762,20 @@ export function RickshawRushGame({
             overlaps(s.x, PLAYER_Y, PLAYER_W - pad, PLAYER_H - pad, v.x, v.y, spec.w - pad, spec.h - pad)
           ) {
             v.spin = 0.01;
-            s.lives -= 1;
             s.invincible = 90;
             s.shake = 14;
             sfx.crash(soundRef.current);
+            if (duelClock) {
+              // No lives in a duel: a crash costs points and speed
+              s.score -= DUEL_CRASH_PENALTY;
+              s.distance = Math.max(0, s.distance - 200);
+              addPopup(s.x, PLAYER_Y - 30, `DHAKKA! -${DUEL_CRASH_PENALTY}`, "#f87171");
+              continue;
+            }
+            s.lives -= 1;
             addPopup(s.x, PLAYER_Y - 30, "DHAKKA!", "#f87171");
             if (s.lives <= 0) {
-              const total = s.score + Math.floor(s.distance / 40);
-              statusRef.current = "GAMEOVER";
-              setStatus("GAMEOVER");
-              setFinalScore(total);
-              sfx.gameOver(soundRef.current);
-              onScoreRef.current(total);
-              onOverRef.current(total);
+              endRun();
               break;
             }
             continue;
@@ -596,11 +791,21 @@ export function RickshawRushGame({
           }
         }
 
-        // Score = distance driven + coins + vehicles passed + close calls
-        const shown = s.score + Math.floor(s.distance / 40);
+        // Score = distance driven + fares + deliveries + vehicles passed + close calls
+        const shown = currentScore();
         if (statusRef.current === "PLAYING" && shown !== s.lastReported && frame % 6 === 0) {
           s.lastReported = shown;
           onScoreRef.current(shown);
+        }
+        if (duelClock && statusRef.current === "PLAYING" && frame % 60 === 0) {
+          onTickRef.current?.({ score: shown, distance: Math.floor(s.distance), laneX: s.x });
+        }
+
+        // The rival's ghost keeps driving between updates
+        const g = ghostRef.current;
+        if (g) {
+          g.distance += s.speed * dt * 0.98;
+          g.shownX += (g.laneX - g.shownX) * 0.08 * dt;
         }
       }
 
@@ -618,6 +823,10 @@ export function RickshawRushGame({
       drawRoad(ctx, s.dash);
 
       for (const c of s.coins) {
+        if (c.coffee) {
+          drawCoffee(ctx, c.x, c.y, frame);
+          continue;
+        }
         ctx.save();
         ctx.fillStyle = "#facc15";
         ctx.shadowColor = "#facc15";
@@ -648,7 +857,28 @@ export function RickshawRushGame({
         ctx.restore();
       }
 
+      // Rival ghost: ahead of you means higher up the road
+      const g = ghostRef.current;
+      if (g && statusRef.current === "PLAYING") {
+        const gy = PLAYER_Y - (g.distance - s.distance) * 0.35;
+        if (gy > 26 && gy < H + 30) drawGhost(ctx, g.shownX, gy, g.label);
+        else {
+          // Off screen: an arrow at the edge shows where the rival is
+          ctx.fillStyle = "#22d3ee";
+          ctx.font = "bold 10px monospace";
+          ctx.textAlign = "center";
+          ctx.fillText(gy <= 26 ? `▲ ${g.label}` : `▼ ${g.label}`, Math.min(W - 30, Math.max(30, g.shownX)), gy <= 26 ? 36 : H - 8);
+        }
+      }
+
       if (statusRef.current !== "IDLE") {
+        if (s.hornWave > 0) {
+          ctx.strokeStyle = `rgba(253,230,138,${s.hornWave / 24})`;
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(s.x, PLAYER_Y - 10, 30 + (24 - s.hornWave) * 5, Math.PI * 1.15, Math.PI * 1.85);
+          ctx.stroke();
+        }
         const blink = s.invincible > 0 && Math.floor(frame / 5) % 2 === 0;
         if (!blink) {
           ctx.save();
@@ -673,10 +903,17 @@ export function RickshawRushGame({
       ctx.fillStyle = "rgba(7,9,15,0.65)";
       ctx.fillRect(0, 0, W, 22);
       ctx.font = "bold 11px monospace";
-      ctx.textAlign = "left";
       ctx.textBaseline = "middle";
-      ctx.fillStyle = "#f87171";
-      ctx.fillText("♥".repeat(Math.max(0, s.lives)), 8, 11);
+      if (duelClock) {
+        const left = Math.max(0, Math.ceil((duelClock.endsAtMs - Date.now()) / 1000));
+        ctx.textAlign = "left";
+        ctx.fillStyle = left <= 10 ? "#f87171" : "#fde68a";
+        ctx.fillText(`⏱ ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`, 8, 11);
+      } else {
+        ctx.textAlign = "left";
+        ctx.fillStyle = "#f87171";
+        ctx.fillText("♥".repeat(Math.max(0, s.lives)), 8, 11);
+      }
       ctx.textAlign = "right";
       ctx.fillStyle = "#e2e8f0";
       ctx.fillText(`${Math.round(s.speed * 14)} km/h`, W - 8, 11);
@@ -695,6 +932,10 @@ export function RickshawRushGame({
     if (!rect) return null;
     return ((clientX - rect.left) / rect.width) * W;
   };
+
+  const sizeClass = big
+    ? "block w-[min(94vw,calc((100dvh-250px)*0.953),520px)] aspect-[324/340] h-auto"
+    : "block w-[296px] h-[310px] sm:w-[324px] sm:h-[340px]";
 
   return (
     <div className="flex flex-col items-center gap-3">
@@ -727,46 +968,53 @@ export function RickshawRushGame({
           dragRef.current = null;
         }}
       >
-        <canvas
-          ref={canvasRef}
-          width={W}
-          height={H}
-          className="block w-[296px] h-[310px] sm:w-[324px] sm:h-[340px]"
-        />
+        <canvas ref={canvasRef} width={W} height={H} className={sizeClass} />
 
         {status !== "PLAYING" && (
           <div className="absolute inset-0 bg-slate-950/80 backdrop-blur-[2px] flex flex-col items-center justify-center p-5 text-center">
             <span className="text-xs font-mono-num uppercase tracking-widest text-orange-400 mb-1">
-              {status === "GAMEOVER" ? "GAME OVER" : "RICKSHAW RUSH"}
+              {status === "GAMEOVER" ? (duel ? "TIME UP" : "GAME OVER") : "RICKSHAW RUSH"}
             </span>
             {status === "GAMEOVER" && (
-              <p className="text-2xl font-display font-bold text-amber-400 mb-2">
-                Score: {finalScore}
-              </p>
+              <p className="text-2xl font-display font-bold text-amber-400 mb-2">Score: {finalScore}</p>
             )}
-            <p className="text-xs text-slate-300 mb-4 max-w-[230px]">
-              Weave through rush-hour traffic! Rickshaws wobble, CNGs cut in, buses barge across
-              with a honk and electric cars zip past. Grab ৳ coins and shave close calls. (
-              {START_LIVES} lives)
-            </p>
-            <button
-              type="button"
-              onClick={startGame}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-orange-500 to-amber-400 text-slate-950 font-bold text-sm shadow-lg active:scale-95 transition-transform"
-            >
-              {status === "GAMEOVER" ? (
-                <RotateCcw className="w-4 h-4" />
-              ) : (
-                <Play className="w-4 h-4 fill-current" />
-              )}
-              {status === "GAMEOVER" ? "Drive Again" : "Start Driving"}
-            </button>
+            {duel ? (
+              <p className="text-xs text-slate-300 max-w-[240px]">
+                {status === "GAMEOVER"
+                  ? "Your run is in. Wait for the result."
+                  : "Get ready: the round starts on its own."}
+              </p>
+            ) : (
+              <>
+                <p className="text-xs text-slate-300 mb-4 max-w-[240px]">
+                  Drive the café car through rush-hour Dhaka. Pick up ৳ fares and hot coffee deliveries, dodge
+                  rickshaws, CNGs and buses, and use the horn to clear slow traffic. ({START_LIVES} lives)
+                </p>
+                <button
+                  type="button"
+                  onClick={startGame}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-orange-500 to-amber-400 text-slate-950 font-bold text-sm shadow-lg active:scale-95 transition-transform"
+                >
+                  {status === "GAMEOVER" ? <RotateCcw className="w-4 h-4" /> : <Play className="w-4 h-4 fill-current" />}
+                  {status === "GAMEOVER" ? "Drive Again" : "Start Driving"}
+                </button>
+              </>
+            )}
           </div>
         )}
       </div>
-      <p className="text-[11px] text-slate-400 font-mono-num">
-        Tap left/right to change lane, drag to steer, or use ← / →
-      </p>
+
+      <div className="flex items-center gap-3">
+        <button
+          type="button"
+          onClick={honk}
+          disabled={status !== "PLAYING" || !hornReady}
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-mustard-400 text-ink text-[11px] font-bold uppercase tracking-wider disabled:opacity-40 active:scale-95 transition"
+        >
+          <Megaphone className="w-4 h-4" /> {hornReady ? "Horn" : "Horn…"}
+        </button>
+        <p className="text-[11px] text-slate-400 font-mono-num">Tap left/right or drag to steer · ← → · Space = horn</p>
+      </div>
     </div>
   );
 }

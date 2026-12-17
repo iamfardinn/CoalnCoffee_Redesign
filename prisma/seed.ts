@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 import { DEFAULT_MENU_PHOTOS } from "./menuPhotos";
 import { dhakaDayKey } from "../src/lib/time";
+import { hashPassword } from "../src/lib/password";
 
 const prisma = new PrismaClient();
 
@@ -12,6 +13,21 @@ const newQrSlug = () => crypto.randomBytes(8).toString("base64url");
 const GUESSABLE_SLUG = /^(table|patio)-\d+$/;
 
 const taka = (amount: number) => Math.round(amount * 100);
+
+/**
+ * Test accounts for local development, so every role can sign in straight after
+ * a seed. Made only on a local SQLite database outside production: a live
+ * server never gets accounts with known passwords. An account that already
+ * exists is left alone, so a changed password survives a re-seed.
+ */
+const DEV_STAFF_PASSWORD = "coffee1234";
+const DEV_STAFF = [
+  { username: "manager", name: "Test Manager", role: "MANAGER" },
+  { username: "waiter", name: "Test Waiter", role: "WAITER" },
+  { username: "kitchen", name: "Test Kitchen", role: "KITCHEN" },
+] as const;
+const isLocalDev = () =>
+  process.env.NODE_ENV !== "production" && (process.env.DATABASE_URL ?? "").startsWith("file:");
 
 type SeedItem = {
   name: string;
@@ -116,9 +132,25 @@ async function main() {
     });
   }
 
+  const devAccounts: string[] = [];
+  if (isLocalDev()) {
+    const passwordHash = await hashPassword(DEV_STAFF_PASSWORD);
+    for (const staff of DEV_STAFF) {
+      const found = await prisma.staffUser.findUnique({ where: { username: staff.username } });
+      if (!found) {
+        await prisma.staffUser.create({ data: { restaurantId: restaurant.id, ...staff, passwordHash } });
+      }
+      devAccounts.push(`  ${staff.role.padEnd(8)} ${staff.username}${found ? " (already there, password unchanged)" : ""}`);
+    }
+  }
+
   const tables = await prisma.table.findMany({ where: { restaurantId: restaurant.id }, orderBy: { tableNumber: "asc" } });
   console.log(`Seed completed for ${restaurant.name}. Table QR links:`);
   for (const t of tables) console.log(`  ${t.tableNumber}: /t/${t.qrSlug}`);
+  if (devAccounts.length) {
+    console.log(`Local test accounts (password "${DEV_STAFF_PASSWORD}"):`);
+    for (const line of devAccounts) console.log(line);
+  }
 }
 
 main()

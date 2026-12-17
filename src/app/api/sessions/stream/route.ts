@@ -13,6 +13,7 @@ export async function GET(request: Request) {
   }
   const sessionId = session.id;
   const restaurantId = session.table.restaurantId;
+  const tableId = session.tableId;
 
   return sseResponse({
     request,
@@ -28,6 +29,9 @@ export async function GET(request: Request) {
         case "menu:updated":
         case "kitchen:rush":
           return { event: evt.type, data: evt };
+        case "duel:updated":
+          // Only the two tables in the duel hear about it
+          return evt.tableIds.includes(tableId) ? { event: evt.type, data: evt } : null;
         default:
           return null;
       }

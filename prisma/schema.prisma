@@ -17,20 +17,24 @@ datasource db {
 }
 
 model Restaurant {
-  id                String        @id @default(uuid())
-  name              String
-  tagline           String        @default("Craft Kitchen & Retro Arcade")
-  rushMode          Boolean       @default(false)
+  id                    String        @id @default(uuid())
+  name                  String
+  tagline               String        @default("Craft Kitchen & Retro Arcade")
+  rushMode              Boolean       @default(false)
   // Minutes without guest activity before a free table gets a new code
-  idleUnlockMinutes Int           @default(10)
+  idleUnlockMinutes     Int           @default(10)
   // Next kitchen ticket number; taken with an atomic increment so two orders never share one
-  nextOrderNumber   Int           @default(101)
-  tables            Table[]
-  menuItems         MenuItem[]
-  orders            Order[]
-  arcadeScores      ArcadeScore[]
-  staffUsers        StaffUser[]
-  payments          Payment[]
+  nextOrderNumber       Int           @default(101)
+  // Arcade duel prize: % off the winning table's bill, up to a cap. 0 = no prize.
+  duelDiscountPercent   Int           @default(0)
+  duelDiscountMaxPoisha Int           @default(0)
+  arcadeDuels           ArcadeDuel[]
+  tables                Table[]
+  menuItems             MenuItem[]
+  orders                Order[]
+  arcadeScores          ArcadeScore[]
+  staffUsers            StaffUser[]
+  payments              Payment[]
 }
 
 // Staff who can sign in to the /waiter, /kitchen and /admin panels
@@ -60,23 +64,25 @@ model StaffSession {
 }
 
 model Table {
-  id           String         @id @default(uuid())
-  restaurantId String
-  restaurant   Restaurant     @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
-  tableNumber  String
+  id            String         @id @default(uuid())
+  restaurantId  String
+  restaurant    Restaurant     @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  tableNumber   String
   // Random, unguessable link id printed in the table's QR code
-  qrSlug       String         @unique
-  seats        Int            @default(4)
-  zone         String         @default("Main Floor")
-  isActive     Boolean        @default(true)
+  qrSlug        String         @unique
+  seats         Int            @default(4)
+  zone          String         @default("Main Floor")
+  isActive      Boolean        @default(true)
   // 4-digit table code. Only waiters and managers see it; a guest types it in
   // with their first order, which books the table. A new code is made when the
   // bill is closed, or when a free table has been quiet for the idle window.
-  otpCode      String?
-  otpIssuedAt  DateTime?
-  sessions     TableSession[]
-  orders       Order[]
-  payments     Payment[]
+  otpCode       String?
+  otpIssuedAt   DateTime?
+  sessions      TableSession[]
+  orders        Order[]
+  payments      Payment[]
+  duelsSent     ArcadeDuel[]   @relation("DuelChallenger")
+  duelsReceived ArcadeDuel[]   @relation("DuelOpponent")
 }
 
 model TableSession {
@@ -179,17 +185,20 @@ model OrderItem {
 
 // One closed bill: how much was paid, how, and who closed it
 model Payment {
-  id           String     @id @default(uuid())
-  restaurantId String
-  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
-  tableId      String
-  table        Table      @relation(fields: [tableId], references: [id], onDelete: Cascade)
-  amountPoisha Int
-  method       String // CASH | CARD | BKASH
-  staffId      String
-  staff        StaffUser  @relation(fields: [staffId], references: [id])
-  createdAt    DateTime   @default(now())
-  orders       Order[]
+  id             String     @id @default(uuid())
+  restaurantId   String
+  restaurant     Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  tableId        String
+  table          Table      @relation(fields: [tableId], references: [id], onDelete: Cascade)
+  // What the guests paid, after any discount
+  amountPoisha   Int
+  // Arcade duel prize taken off the bill (0 when none)
+  discountPoisha Int        @default(0)
+  method         String // CASH | CARD | BKASH
+  staffId        String
+  staff          StaffUser  @relation(fields: [staffId], references: [id])
+  createdAt      DateTime   @default(now())
+  orders         Order[]
 
   @@index([restaurantId, createdAt])
 }
@@ -206,4 +215,62 @@ model ArcadeScore {
   createdAt    DateTime   @default(now())
 
   @@index([restaurantId, game, dayKey, score])
+}
+
+// One table challenges another to a timed Rickshaw Rush round. Both tables
+// drive the same road (same seed); each table's score is its best player's.
+model ArcadeDuel {
+  id                 String            @id @default(uuid())
+  restaurantId       String
+  restaurant         Restaurant        @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  game               String            @default("rickshaw")
+  challengerTableId  String
+  challengerTable    Table             @relation("DuelChallenger", fields: [challengerTableId], references: [id], onDelete: Cascade)
+  opponentTableId    String
+  opponentTable      Table             @relation("DuelOpponent", fields: [opponentTableId], references: [id], onDelete: Cascade)
+  // Guest phone that sent the challenge
+  createdBySessionId String
+  // INVITED | LIVE | FINISHED | DECLINED | EXPIRED | CANCELLED
+  status             String            @default("INVITED")
+  seed               Int
+  durationSec        Int               @default(90)
+  inviteExpiresAt    DateTime
+  startsAt           DateTime?
+  endsAt             DateTime?
+  challengerScore    Int               @default(0)
+  opponentScore      Int               @default(0)
+  // null on a draw
+  winnerTableId      String?
+  // Prize fixed when the duel ends, so later setting changes don't alter it
+  prizePercent       Int               @default(0)
+  prizeMaxPoisha     Int               @default(0)
+  // The bill the prize was taken off (null = not used yet)
+  prizePaymentId     String?
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+  entries            ArcadeDuelEntry[]
+
+  @@index([restaurantId, status])
+  @@index([challengerTableId, status])
+  @@index([opponentTableId, status])
+  @@index([winnerTableId, prizePaymentId])
+}
+
+// One guest phone's run in a duel
+model ArcadeDuelEntry {
+  id        String     @id @default(uuid())
+  duelId    String
+  duel      ArcadeDuel @relation(fields: [duelId], references: [id], onDelete: Cascade)
+  sessionId String
+  tableId   String
+  alias     String
+  score     Int        @default(0)
+  // Road travelled and lane position, for the rival's "ghost" rickshaw
+  distance  Int        @default(0)
+  laneX     Float      @default(0)
+  finished  Boolean    @default(false)
+  updatedAt DateTime   @updatedAt
+
+  @@unique([duelId, sessionId])
+  @@index([duelId, tableId])
 }

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { StaffAccountsPanel } from "@/components/admin/StaffAccountsPanel";
 import { MenuAdminCard, type AdminMenuItem } from "@/components/admin/MenuAdminCard";
+import { ArcadePrizeCard } from "@/components/admin/ArcadePrizeCard";
 import { formatTaka } from "@/lib/money";
 import {
   Card,
@@ -39,6 +40,8 @@ interface AdminOverview {
     tagline: string;
     rushMode: boolean;
     idleUnlockMinutes: number;
+    duelDiscountPercent: number;
+    duelDiscountMaxPoisha: number;
   };
   metrics: {
     activeOrdersCount: number;
@@ -268,7 +271,14 @@ export function AdminDashboardClient() {
           {settingsError && <Notice tone="error">{settingsError}</Notice>}
         </Card>
 
-        <Card>
+        <ArcadePrizeCard
+          key={`${data.restaurant.duelDiscountPercent}-${data.restaurant.duelDiscountMaxPoisha}`}
+          percent={data.restaurant.duelDiscountPercent}
+          maxPoisha={data.restaurant.duelDiscountMaxPoisha}
+          onSaved={() => void loadData()}
+        />
+
+        <Card className="lg:col-span-2">
           <CardTitle Icon={Trophy} title="Arcade leaders" aside="Today" />
           {data.todayScores.length === 0 ? (
             <p className="py-6 text-center text-sm text-ink/50">No scores yet today.</p>

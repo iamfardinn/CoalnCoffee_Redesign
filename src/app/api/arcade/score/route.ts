@@ -5,6 +5,7 @@ import { store } from "@/lib/redis";
 import { getDefaultRestaurant } from "@/lib/restaurant";
 import { getSessionFromCookies, rateLimit, sessionEndedMessage } from "@/lib/security";
 import { dhakaDayKey } from "@/lib/time";
+import { cleanAlias } from "@/lib/arcadeAlias";
 
 const GAMES = ["grind", "rickshaw", "snake", "breaker", "invaders"] as const;
 type Game = (typeof GAMES)[number];
@@ -18,30 +19,11 @@ const MAX_SCORE: Record<Game, number> = {
   invaders: 300_000,
 };
 
-/** Words that never go on the public leaderboard (checked without spaces or symbols). */
-const BLOCKED_NAME_PARTS = [
-  "fuck", "shit", "bitch", "cunt", "dick", "pussy", "nigg", "fag", "rape", "whore", "slut",
-  "khanki", "chudi", "choda", "kuttarbaccha", "haramjada", "magir",
-];
-
 const scoreSchema = z.object({
   game: z.enum(GAMES),
   score: z.number().int().min(1),
   guestAlias: z.string().trim().min(1).max(14).optional(),
 });
-
-/** Letters, digits and single spaces only; blocked words become "PLAYER". */
-function cleanAlias(raw: string | undefined): string {
-  const alias = (raw || "PLAYER")
-    .toUpperCase()
-    .replace(/[^A-Z0-9 ]/g, "")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 12);
-  const squashed = alias.toLowerCase().replace(/[^a-z]/g, "");
-  if (!alias || BLOCKED_NAME_PARTS.some((w) => squashed.includes(w))) return "PLAYER";
-  return alias;
-}
 
 export async function GET(request: NextRequest) {
   try {
