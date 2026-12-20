@@ -70,6 +70,12 @@ export function useDuel(enabled: boolean) {
     if (!enabled) return;
     const t = setTimeout(() => void refresh(), 0);
     const es = new EventSource("/api/sessions/stream");
+    // "connected" comes on every (re)connect: after a gap, reload what was missed
+    let seenFirst = false;
+    es.addEventListener("connected", () => {
+      if (seenFirst) void refresh();
+      seenFirst = true;
+    });
     es.addEventListener("duel:updated", (e) => {
       try {
         const evt = JSON.parse((e as MessageEvent).data) as {

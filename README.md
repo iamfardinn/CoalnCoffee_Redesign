@@ -18,6 +18,7 @@ Built with **Next.js 16 (App Router)**, **React 19**, **TypeScript**, **Prisma**
 - [Getting started](#getting-started)
 - [Configuration](#configuration)
 - [Running on PostgreSQL](#running-on-postgresql)
+- [Deploy to Vercel](#deploy-to-vercel)
 - [Testing](#testing)
 - [Project structure](#project-structure)
 - [Scripts](#scripts)
@@ -286,6 +287,7 @@ Each ticket on the kitchen display has **Print ticket**, and **Auto-print ticket
 | Variable | Required | Description |
 |---|---|---|
 | `DATABASE_URL` | Yes | `file:./dev.db` for SQLite, or a PostgreSQL connection string. |
+| `DIRECT_URL` | No | PostgreSQL only: the direct (unpooled) connection string, used for migrations when `DATABASE_URL` goes through a connection pooler. |
 | `SESSION_SECRET` | In production | Signs guest and staff cookies. 32+ random characters. Production refuses to run sessions without it. |
 | `REDIS_URL` | No | Redis connection string. Needed if you run more than one app process. |
 | `SETUP_TOKEN` | No | Lets the first manager be created in the browser on a live server. |
@@ -303,17 +305,67 @@ docker compose up -d          # PostgreSQL and Redis, on 127.0.0.1 only
 npm run db:pg-schema          # writes prisma/postgres/schema.prisma
 ```
 
-Point `DATABASE_URL` at `postgresql://cafe:cafepass@localhost:5432/cafe_db?schema=public` and set `REDIS_URL=redis://localhost:6379`. Create the migrations once against your development database:
-
-```bash
-npx prisma migrate dev --schema prisma/postgres/schema.prisma --name init
-```
-
-Commit `prisma/postgres/migrations/`. On the server, apply them with:
+Point `DATABASE_URL` at `postgresql://cafe:cafepass@localhost:5432/cafe_db?schema=public` and set `REDIS_URL=redis://localhost:6379`. The migrations are in `prisma/postgres/migrations/`. Apply them with:
 
 ```bash
 npm run db:deploy:pg
 ```
+
+**After changing `prisma/schema.prisma`**, make a migration for the change and commit it, or the live database won't get the change:
+
+```bash
+npm run db:pg-schema
+npx prisma migrate dev --schema prisma/postgres/schema.prisma --name <what-changed>
+```
+
+`migrate dev` needs a development PostgreSQL database (the Docker one above), never the live one.
+
+---
+
+## Deploy to Vercel
+
+Vercel builds the site from GitHub: once the project is linked, every push to the main branch goes live on its own. Pushes to other branches get a private preview link.
+
+### What you need
+
+- The code on GitHub.
+- A Vercel account. Vercel's free Hobby plan is for personal, non-commercial projects; a café taking real orders needs the Pro plan.
+- A **PostgreSQL** database, such as Neon, Supabase or one from the Vercel Marketplace. Vercel can't keep a SQLite file.
+- A **Redis** database, such as Upstash. Vercel runs the app as several copies at once: without Redis, a new order can miss the kitchen screen, and table-code lockouts don't hold.
+
+Put the database and the Vercel functions in the same region, close to the café, for example Mumbai (`bom1`). Choose the function region in the Vercel project under **Settings → Functions**.
+
+### Steps
+
+1. **Import the repository.** In Vercel: **Add New → Project**, pick the GitHub repository. The framework is detected as Next.js. Leave the build settings as they are: Vercel runs `npm run vercel-build` (see below) on its own.
+2. **Add the databases.** Create the PostgreSQL and Redis databases (Vercel's **Storage** tab can create both and fill in the settings for you).
+3. **Add the settings** under **Settings → Environment Variables**:
+
+   | Variable | Value |
+   |---|---|
+   | `DATABASE_URL` | The PostgreSQL connection string. If it is a pooled one (the host name often has `-pooler` in it), add `&pgbouncer=true` at the end. |
+   | `DIRECT_URL` | The direct (unpooled) connection string, if your host gives you two. Used for migrations. |
+   | `REDIS_URL` | The Redis connection string that starts with `rediss://` (not a REST URL). |
+   | `SESSION_SECRET` | A long random value: `node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"` |
+   | `SETUP_TOKEN` | Another random value. You type it once to create the first manager. |
+   | `TRUSTED_IP_HEADER` | `x-real-ip` (Vercel sets it to the guest's real IP). |
+
+4. **Deploy.** The first production build creates the database tables and adds the café, its five tables and the menu. The table QR links are printed at the end of the build log. No staff accounts are made: the `coffee1234` test accounts only exist on local SQLite databases.
+5. **Create the first manager.** Open `https://<your-site>/admin`, enter the `SETUP_TOKEN` and choose the manager's username and password. Then add waiter and kitchen accounts under **Staff accounts**. Once a manager exists, you can delete `SETUP_TOKEN` from Vercel: the setup form only works while there are no accounts.
+6. **Print the QR codes** from the admin panel and put them on the tables.
+
+### What each deploy does
+
+`npm run vercel-build` (`scripts/vercel-build.mjs`):
+
+1. Stops with a clear message if `DATABASE_URL` isn't PostgreSQL or `SESSION_SECRET` is missing, and warns if `REDIS_URL` is.
+2. Builds the PostgreSQL database client.
+3. **Production deploys only:** applies new migrations, and on an empty database adds the café, tables and menu (`scripts/seed-if-empty.mjs`). A database that already has a café is never re-seeded, so prices and stock set by the manager are kept. Preview deploys skip this step and never change the live database, but they still use it: give previews their own database in Vercel's settings if you want to try changes that need a new migration.
+4. Runs `next build`.
+
+### Live screens on Vercel
+
+Vercel ends any request after a time limit, including the live connections the waiter floor, kitchen display, TV page and guest phones use. Each live connection ends itself after 4½ minutes and the browser reconnects within a second, then reloads what changed meanwhile, so nothing is missed. You may see these reconnects in Vercel's logs; they are normal.
 
 ---
 
@@ -341,10 +393,13 @@ Also run `npm run typecheck`, `npm run lint` and `npm run build`.
 prisma/
   schema.prisma            The schema (SQLite, used locally)
   postgres/schema.prisma   Generated PostgreSQL copy (npm run db:pg-schema)
+  postgres/migrations/     PostgreSQL migrations, applied on deploy
   seed.ts                  Demo café, tables, menu and leaderboard
 scripts/
   create-manager.ts        Create or reset a manager account from the server
   gen-postgres-schema.mjs  Makes the PostgreSQL schema
+  vercel-build.mjs         The Vercel build (npm run vercel-build)
+  seed-if-empty.mjs        First-time café setup for a new database
 public/                    Manifest, icons and hero videos
 src/
   proxy.ts                 Staff route gate
@@ -371,6 +426,7 @@ tests/                     Vitest tests
 |---|---|
 | `npm run dev` | Start the dev server on port 3000 |
 | `npm run build` | Production build |
+| `npm run vercel-build` | Production build for Vercel: checks settings, migrates and sets up a new database, builds |
 | `npm run start` | Serve the production build |
 | `npm run lint` | Run ESLint |
 | `npm run typecheck` | Run the TypeScript compiler |
@@ -386,6 +442,7 @@ tests/                     Vitest tests
 
 ## Deployment notes
 
+- **On Vercel**, follow [Deploy to Vercel](#deploy-to-vercel).
 - **Use PostgreSQL in production.** SQLite is meant for local development.
 - **Set `SESSION_SECRET`.** Production won't sign anyone in without it.
 - **Set `REDIS_URL` for more than one process.** Live updates, rate limits and code locks are then shared through Redis. Without Redis, run a single app process.

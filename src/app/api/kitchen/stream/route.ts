@@ -1,6 +1,9 @@
 import { requireStaffApi } from "@/lib/staffAuth";
 import { sseResponse } from "@/lib/sse";
 
+/** Hosts with a time limit (Vercel) may keep this stream open this long; see SSE_MAX_LIFETIME_MS. */
+export const maxDuration = 300;
+
 /**
  * Live events for the staff screens (waiter floor board, kitchen display).
  * Staff only, and only events of the staff member's own restaurant.

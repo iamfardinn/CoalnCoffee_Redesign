@@ -125,6 +125,12 @@ export function FloorBoard() {
     const es = new EventSource("/api/kitchen/stream");
     es.onopen = () => setLive(true);
     es.onerror = () => setLive(false);
+    // "connected" comes on every (re)connect: after a gap, reload what was missed
+    let seenFirst = false;
+    es.addEventListener("connected", () => {
+      if (seenFirst) reloadSoon();
+      seenFirst = true;
+    });
     // A new order needs the waiter to confirm the table
     es.addEventListener("order:created", () => {
       sfx.coin(true);

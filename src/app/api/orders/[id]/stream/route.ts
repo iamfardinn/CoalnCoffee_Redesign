@@ -3,6 +3,9 @@ import { prisma } from "@/lib/prisma";
 import { getCookieSessionId } from "@/lib/security";
 import { sseResponse } from "@/lib/sse";
 
+/** Hosts with a time limit (Vercel) may keep this stream open this long; see SSE_MAX_LIFETIME_MS. */
+export const maxDuration = 300;
+
 /** Live updates for one order. Only the phone that placed it may watch it. */
 export async function GET(request: NextRequest, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params;
