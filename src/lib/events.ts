@@ -26,7 +26,17 @@ export type CafeEvent =
   | { type: "menu:updated"; restaurantId: string; menuItemId?: string }
   | { type: "kitchen:rush"; restaurantId: string; rushMode: boolean }
   | { type: "session:revoked"; restaurantId: string; sessionId: string; tableId: string }
-  | { type: "table:updated"; restaurantId: string; tableId: string };
+  | { type: "table:updated"; restaurantId: string; tableId: string }
+  | {
+      /** A duel changed: invite, start, live scores or the result. Sent to both tables. */
+      type: "duel:updated";
+      restaurantId: string;
+      duelId: string;
+      status: string;
+      tableIds: string[];
+      /** Live state per table, for the scoreboard and the rival's ghost rickshaw */
+      live?: Array<{ tableId: string; score: number; distance: number; laneX: number; alias: string }>;
+    };
 
 const CHANNEL = "cafe:events";
 

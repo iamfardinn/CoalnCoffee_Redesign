@@ -15,7 +15,9 @@ export default defineConfig({
     hookTimeout: 60_000,
     env: {
       // A separate database: tests never touch prisma/dev.db
-      DATABASE_URL: "file:./test.db",
+      // One connection: SQLite allows one writer, so parallel writes queue instead
+      // of timing out on a slow disk (Postgres in production has no such limit)
+      DATABASE_URL: "file:./test.db?connection_limit=1",
       SESSION_SECRET: "test-only-secret-not-for-real-use",
       REDIS_URL: "",
     },

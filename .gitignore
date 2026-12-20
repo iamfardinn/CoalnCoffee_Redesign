@@ -46,4 +46,6 @@ TEST-LOGINS.local.md
 
 # Local SQLite database (holds staff password hashes)
 prisma/*.db
+prisma/*.db.*
+prisma/*.db-journal
 prisma/*.db-journal

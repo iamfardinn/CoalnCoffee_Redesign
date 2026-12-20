@@ -118,7 +118,13 @@ export function KitchenDisplayClient() {
     es.onopen = () => setSseLive(true);
     es.onerror = () => setSseLive(false);
 
-    es.addEventListener("connected", () => setSseLive(true));
+    // "connected" comes on every (re)connect: after a gap, reload what was missed
+    let seenFirst = false;
+    es.addEventListener("connected", () => {
+      setSseLive(true);
+      if (seenFirst) void fetchQueue();
+      seenFirst = true;
+    });
     // The kitchen never sees unconfirmed orders, so it chimes (and prints) when a waiter confirms one
     es.addEventListener("order:updated", (e) => {
       try {

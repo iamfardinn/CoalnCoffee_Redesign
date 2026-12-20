@@ -182,6 +182,15 @@ export function TableExperienceClient({ qrSlug }: { qrSlug: string }) {
   useEffect(() => {
     if (phase !== "ready") return;
     const es = new EventSource("/api/sessions/stream");
+    // "connected" comes on every (re)connect: after a gap, reload what was missed
+    let seenFirst = false;
+    es.addEventListener("connected", () => {
+      if (seenFirst) {
+        void fetchMenu();
+        void fetchOrders();
+      }
+      seenFirst = true;
+    });
     es.addEventListener("menu:updated", () => void fetchMenu());
     es.addEventListener("kitchen:rush", () => void fetchMenu());
     es.addEventListener("order:created", () => void fetchOrders());

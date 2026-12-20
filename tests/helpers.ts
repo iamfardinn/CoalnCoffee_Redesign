@@ -31,6 +31,8 @@ export function clearCookies() {
 }
 
 export async function resetDb() {
+  await prisma.arcadeDuelEntry.deleteMany();
+  await prisma.arcadeDuel.deleteMany();
   await prisma.payment.deleteMany();
   await prisma.orderItem.deleteMany();
   await prisma.order.deleteMany();

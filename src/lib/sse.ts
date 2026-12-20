@@ -12,6 +12,16 @@ import { subscribeCafeEvents, type CafeEvent } from "./events";
 
 const MAX_STREAMS_PER_VIEWER = 6;
 const HEARTBEAT_MS = 15_000;
+/**
+ * Every stream ends itself after this long and the browser reconnects at once
+ * (EventSource does that on its own). Hosts such as Vercel stop a request at
+ * a time limit (`maxDuration`, 300 s on the stream routes) without running
+ * this file's cleanup; ending it ourselves first keeps the per-viewer count
+ * right. Screens reload their data on every "connected", so nothing is missed.
+ */
+export const SSE_MAX_LIFETIME_MS = 270_000;
+/** How soon the browser reconnects after a stream ends. */
+const RECONNECT_MS = 1_000;
 
 const globalForSse = globalThis as unknown as { __cafeSseCounts?: Map<string, number> };
 const openCounts = globalForSse.__cafeSseCounts ?? new Map<string, number>();
@@ -46,6 +56,9 @@ export function sseResponse({
   const stream = new ReadableStream({
     start(controller) {
       let closed = false;
+      // Declared up front: a failed first send runs cleanup() before they are set
+      let unsubscribe: () => void = () => {};
+      const timers: { heartbeat?: ReturnType<typeof setInterval>; lifetime?: ReturnType<typeof setTimeout> } = {};
       const send = (event: string, data: unknown) => {
         if (closed) return;
         try {
@@ -55,19 +68,24 @@ export function sseResponse({
         }
       };
 
+      controller.enqueue(encoder.encode(`retry: ${RECONNECT_MS}\n\n`));
       send("connected", { ts: Date.now() });
       for (const msg of initial ?? []) send(msg.event, msg.data);
 
-      const unsubscribe = subscribeCafeEvents((evt) => {
+      if (closed) return;
+
+      unsubscribe = subscribeCafeEvents((evt) => {
         const out = forward(evt);
         if (out) send(out.event, out.data);
       });
-      const heartbeat = setInterval(() => send("ping", { ts: Date.now() }), HEARTBEAT_MS);
+      timers.heartbeat = setInterval(() => send("ping", { ts: Date.now() }), HEARTBEAT_MS);
+      timers.lifetime = setTimeout(() => cleanup(), SSE_MAX_LIFETIME_MS);
 
       function cleanup() {
         if (closed) return;
         closed = true;
-        clearInterval(heartbeat);
+        clearInterval(timers.heartbeat);
+        clearTimeout(timers.lifetime);
         unsubscribe();
         const n = (openCounts.get(connectionKey) ?? 1) - 1;
         if (n <= 0) openCounts.delete(connectionKey);
