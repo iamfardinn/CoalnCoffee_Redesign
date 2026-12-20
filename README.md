@@ -2,7 +2,7 @@
 
 **QR table ordering for a café in Dhaka: guests order from their phone, staff run the floor and the kitchen in real time, and there's a retro arcade to play while the food cooks.**
 
-Guests scan the QR code on their table, browse the menu (in English or বাংলা) with a live estimate of how long each dish will take, and place their order with a 4-digit table code the waiter gives them. The order goes to the waiter to confirm, then to the kitchen display (and its ticket printer), and back to the guest's phone as a live countdown. Prices are in taka. Managers look after tables, QR codes, menu, stock, staff accounts and the day's takings from an admin panel.
+Guests scan the QR code on their table, browse the menu with a live estimate of how long each dish will take, and place their order with a 4-digit table code the waiter gives them. The order goes to the waiter to confirm, then to the kitchen display (and its ticket printer), and back to the guest's phone as a live countdown. Prices are in taka. Managers look after tables, QR codes, menu, stock, staff accounts and the day's takings from an admin panel.
 
 Built with **Next.js 16 (App Router)**, **React 19**, **TypeScript**, **Prisma**, **Tailwind CSS 4** and **Server-Sent Events**.
 
@@ -31,7 +31,6 @@ Built with **Next.js 16 (App Router)**, **React 19**, **TypeScript**, **Prisma**
 
 ### For guests
 - **Scan to order:** each table has its own QR code with a random link, so there's no app to install and no account to create. A Bangladeshi mobile number (01XXXXXXXXX) identifies the phone.
-- **English or বাংলা:** one tap switches the menu and ordering screens; dishes can have a Bangla name.
 - **Live ETAs:** every dish shows a time estimate that reacts to how busy each kitchen station is right now.
 - **Table code check:** the first order needs the 4-digit code the waiter reads out, which proves the guest is really at that table.
 - **Live order tracking:** a countdown on the phone updates the moment the kitchen starts, finishes or adjusts the order.
@@ -188,7 +187,7 @@ stateDiagram-v2
 | Area | Choice |
 |---|---|
 | Framework | Next.js 16 (App Router, Turbopack, Cache Components) |
-| UI | React 19, Tailwind CSS 4, Framer Motion, Lucide icons, Hind Siliguri for Bangla |
+| UI | React 19, Tailwind CSS 4, Framer Motion, Lucide icons |
 | State | Zustand |
 | Validation | Zod |
 | Database | Prisma ORM: SQLite for local development, PostgreSQL for production |
@@ -413,7 +412,7 @@ src/
     customer/ home/        Guest ordering UI
     admin/ manage/ kitchen/  Staff UI
     arcade/                The five arcade games and the hub
-  lib/                     Domain logic: tableFlow, orderStatus, eta, money, phone, time, i18n, auth, events
+  lib/                     Domain logic: tableFlow, orderStatus, eta, money, phone, time, auth, events
   store/                   Zustand basket store
 tests/                     Vitest tests
 ```

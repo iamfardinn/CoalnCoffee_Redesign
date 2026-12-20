@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Anton, Hind_Siliguri, Plus_Jakarta_Sans, JetBrains_Mono, Silkscreen } from "next/font/google";
+import { Anton, Plus_Jakarta_Sans, JetBrains_Mono, Silkscreen } from "next/font/google";
 import "./globals.css";
 import { Providers } from "@/components/Providers";
 
@@ -29,13 +29,6 @@ const silkscreen = Silkscreen({
   weight: ["400", "700"],
 });
 
-// Bangla text (dish names, guest screens in বাংলা)
-const hindSiliguri = Hind_Siliguri({
-  variable: "--font-bangla",
-  subsets: ["bengali", "latin"],
-  weight: ["400", "500", "600"],
-});
-
 export const metadata: Metadata = {
   title: "Coal & Coffee | QR Table Ordering, Live ETA & Retro Arcade",
   description:
@@ -63,7 +56,7 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${anton.variable} ${jakartaSans.variable} ${jetbrainsMono.variable} ${silkscreen.variable} ${hindSiliguri.variable} h-full antialiased`}
+      className={`${anton.variable} ${jakartaSans.variable} ${jetbrainsMono.variable} ${silkscreen.variable} h-full antialiased`}
     >
       <body className="min-h-full bg-cafe-mesh text-slate-100 flex flex-col selection:bg-amber-400/25 selection:text-amber-100">
         <Providers>{children}</Providers>

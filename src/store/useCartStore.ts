@@ -2,12 +2,10 @@
 
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import type { Lang } from "@/lib/i18n";
 
 export interface CartItem {
   menuItemId: string;
   name: string;
-  nameBn?: string | null;
   /** Display only: the server always prices the order from the database */
   pricePoisha: number;
   emoji: string;
@@ -26,7 +24,6 @@ interface CartState {
   notes: string;
   guestAlias: string;
   soundEnabled: boolean;
-  lang: Lang;
   setQrSlug: (slug: string) => void;
   addItem: (item: Omit<CartItem, "quantity">) => void;
   decrementItem: (menuItemId: string) => void;
@@ -35,7 +32,6 @@ interface CartState {
   setNotes: (notes: string) => void;
   setGuestAlias: (alias: string) => void;
   toggleSound: () => void;
-  setLang: (lang: Lang) => void;
 }
 
 export const useCartStore = create<CartState>()(
@@ -46,7 +42,6 @@ export const useCartStore = create<CartState>()(
       notes: "",
       guestAlias: "",
       soundEnabled: true,
-      lang: "en",
 
       setQrSlug: (slug) => {
         if (get().qrSlug && get().qrSlug !== slug) {
@@ -85,7 +80,6 @@ export const useCartStore = create<CartState>()(
       setNotes: (notes) => set({ notes }),
       setGuestAlias: (guestAlias) => set({ guestAlias }),
       toggleSound: () => set((s) => ({ soundEnabled: !s.soundEnabled })),
-      setLang: (lang) => set({ lang }),
     }),
     {
       name: "cc-cart",
@@ -94,7 +88,7 @@ export const useCartStore = create<CartState>()(
       version: 2,
       migrate: (persisted, version) => {
         const old = (persisted ?? {}) as Partial<CartState>;
-        if (version < 2) return { ...old, items: [], notes: "", lang: "en" } as CartState;
+        if (version < 2) return { ...old, items: [], notes: "" } as CartState;
         return old as CartState;
       },
     }

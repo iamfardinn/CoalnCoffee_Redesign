@@ -3,7 +3,6 @@
 import { AlertTriangle, ArrowRight, Clock, KeyRound, ShoppingBag } from "lucide-react";
 import type { CartItem } from "@/store/useCartStore";
 import { formatTaka } from "@/lib/money";
-import { useT } from "@/lib/i18n";
 import { Sheet } from "./Sheet";
 import { BasketList, BasketTotal } from "./Basket";
 
@@ -51,15 +50,14 @@ export function CheckoutSheet({
   onDecrement: (menuItemId: string) => void;
   onPlace: () => void;
 }) {
-  const t = useT();
   return (
-    <Sheet open={open} onClose={onClose} title={t("yourBasket")} Icon={ShoppingBag}>
+    <Sheet open={open} onClose={onClose} title={"Your basket"} Icon={ShoppingBag}>
       {items.length === 0 ? (
         <BasketList items={items} onIncrement={() => {}} onDecrement={onDecrement} />
       ) : (
         <div className="space-y-4">
           <BasketList items={items} onIncrement={onIncrement} onDecrement={onDecrement} />
-          <BasketTotal label={t("total")} amountPoisha={totalPoisha} />
+          <BasketTotal label={"Total"} amountPoisha={totalPoisha} />
 
           {estimate && (
             <div className="flex items-center gap-2 px-4 py-3 rounded-2xl bg-mustard-400/25 text-sm text-ink">
@@ -69,7 +67,7 @@ export function CheckoutSheet({
           )}
 
           <label className="block">
-            <span className="text-xs font-bold uppercase tracking-wider text-ink/60">{t("notes")}</span>
+            <span className="text-xs font-bold uppercase tracking-wider text-ink/60">{"Notes for the kitchen"}</span>
             <input
               type="text"
               value={notes}
@@ -85,7 +83,7 @@ export function CheckoutSheet({
               <div className="flex items-start gap-2.5">
                 <KeyRound className="w-5 h-5 text-mustard-400 shrink-0 mt-0.5" />
                 <div>
-                  <div className="font-bold text-sm">{t("tableCode")}</div>
+                  <div className="font-bold text-sm">{"Table code"}</div>
                   <p className="text-xs text-cream/70 leading-snug">
                     Ask your waiter for Table {tableNumber}&apos;s 4-digit code. Entering it books the table for you.
                   </p>
@@ -124,10 +122,10 @@ export function CheckoutSheet({
             className="w-full py-4 rounded-full bg-ink text-cream font-condensed uppercase text-lg tracking-wide flex items-center justify-center gap-2 hover:bg-tomato disabled:opacity-60 transition-colors"
           >
             {placing ? (
-              t("sending")
+              "Sending…"
             ) : (
               <>
-                {t("placeOrder")} · {formatTaka(totalPoisha)} <ArrowRight className="w-4 h-4" />
+                {"Place order"} · {formatTaka(totalPoisha)} <ArrowRight className="w-4 h-4" />
               </>
             )}
           </button>

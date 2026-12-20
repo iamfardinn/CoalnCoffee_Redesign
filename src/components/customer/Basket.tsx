@@ -6,7 +6,6 @@ import { AnimatePresence, motion } from "framer-motion";
 import { ArrowRight, Minus, Plus, ShoppingBag } from "lucide-react";
 import type { CartItem } from "@/store/useCartStore";
 import { formatTaka } from "@/lib/money";
-import { dishName, useLang } from "@/lib/i18n";
 import { BASKET_LANDED_EVENT, pendingFlights } from "@/lib/flyToBasket";
 
 /**
@@ -143,7 +142,6 @@ export function BasketList({
   onIncrement: (menuItemId: string) => void;
   onDecrement: (menuItemId: string) => void;
 }) {
-  const lang = useLang();
   if (items.length === 0) {
     return (
       <div className="py-10 text-center space-y-2">
@@ -178,7 +176,7 @@ export function BasketList({
 
             <span className="flex-1 min-w-0">
               <span className="block font-condensed uppercase text-base leading-tight tracking-wide text-ink line-clamp-2">
-                {dishName(ci, lang)}
+                {ci.name}
               </span>
               <span className="block font-mono-num text-[11px] text-ink/55">{formatTaka(ci.pricePoisha)} each</span>
               <span className="block font-mono-num font-bold text-sm text-ink mt-0.5">

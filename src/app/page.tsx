@@ -22,7 +22,6 @@ async function CustomerPortalContent() {
       menu={menuItems.map((m) => ({
         id: m.id,
         name: m.name,
-        nameBn: m.nameBn,
         description: m.description,
         category: m.category,
         pricePoisha: m.pricePoisha,

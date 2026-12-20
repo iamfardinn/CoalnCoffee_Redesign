@@ -3,12 +3,11 @@
 import { useCallback, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
-import { ArrowRight, Languages, QrCode, ShoppingBag } from "lucide-react";
+import { ArrowRight, QrCode, ShoppingBag } from "lucide-react";
 import { CustomerPortalClient, type MenuPreview } from "@/components/home/CustomerPortalClient";
 import { Sheet } from "@/components/customer/Sheet";
 import { useCartStore } from "@/store/useCartStore";
 import { BasketButton, BasketList, BasketTotal } from "@/components/customer/Basket";
-import { useLangToggle, useT } from "@/lib/i18n";
 import { sfx } from "@/lib/sound";
 
 export interface HomeMenuItem extends MenuPreview {
@@ -31,8 +30,6 @@ export function HomeOrderingClient({
   menu: HomeMenuItem[];
 }) {
   const router = useRouter();
-  const t = useT();
-  const langToggle = useLangToggle();
   const { items: cart, soundEnabled, qrSlug: lastTable, addItem, decrementItem } = useCartStore();
   const [basketOpen, setBasketOpen] = useState(false);
   const [going, setGoing] = useState(false);
@@ -54,7 +51,6 @@ export function HomeOrderingClient({
       addItem({
         menuItemId: m.id,
         name: m.name,
-        nameBn: m.nameBn,
         pricePoisha: m.pricePoisha,
         emoji: m.emoji,
         imageUrl: m.imageUrl,
@@ -97,15 +93,6 @@ export function HomeOrderingClient({
         )}
       </AnimatePresence>
 
-      <button
-        type="button"
-        onClick={langToggle.toggle}
-        className="fixed top-3 right-3 z-50 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-ink/85 text-cream text-xs font-bold backdrop-blur border border-cream/15 hover:bg-ink"
-        aria-label={langToggle.lang === "en" ? "বাংলায় দেখুন" : "Show in English"}
-      >
-        <Languages className="w-3.5 h-3.5" />
-        <span className={langToggle.lang === "en" ? "font-bangla" : ""}>{langToggle.label}</span>
-      </button>
 
       <CustomerPortalClient
         restaurantName={restaurantName}
@@ -125,7 +112,7 @@ export function HomeOrderingClient({
               <BasketButton
                 items={basketItems}
                 totalPoisha={subtotal}
-                label={t("viewBasket")}
+                label={"View basket"}
                 onOpen={() => setBasketOpen(true)}
               />
             )}
@@ -133,7 +120,7 @@ export function HomeOrderingClient({
         </div>
       </div>
 
-      <Sheet open={basketOpen} onClose={() => setBasketOpen(false)} title={t("yourBasket")} Icon={ShoppingBag}>
+      <Sheet open={basketOpen} onClose={() => setBasketOpen(false)} title={"Your basket"} Icon={ShoppingBag}>
         <div className="space-y-5">
           <BasketList
             items={basketItems}
@@ -145,7 +132,7 @@ export function HomeOrderingClient({
           />
           {cart.length > 0 && (
             <>
-              <BasketTotal label={t("subtotal")} amountPoisha={subtotal} />
+              <BasketTotal label={"Subtotal"} amountPoisha={subtotal} />
               {lastTable ? (
                 <motion.button
                   type="button"
@@ -154,13 +141,13 @@ export function HomeOrderingClient({
                   disabled={going}
                   className="w-full py-4 rounded-full bg-ink text-cream font-condensed uppercase text-lg tracking-wide flex items-center justify-center gap-2 hover:bg-tomato transition-colors disabled:opacity-60"
                 >
-                  {t("backToTable")} <ArrowRight className="w-4 h-4" />
+                  {"Back to your table"} <ArrowRight className="w-4 h-4" />
                 </motion.button>
               ) : null}
               <div className="rounded-2xl bg-mustard-400/25 border border-mustard-400 px-4 py-3 flex items-start gap-3">
                 <QrCode className="w-5 h-5 shrink-0 mt-0.5 text-ink" />
                 <p className="text-sm text-ink leading-relaxed">
-                  {t("scanToOrder")} {t("tableCodeHelp")}
+                  {"Scan the QR code on your table to send your order."} {"Ask your waiter for the 4-digit table code."}
                 </p>
               </div>
             </>

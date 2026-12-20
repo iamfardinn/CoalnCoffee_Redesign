@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { ChevronRight, Receipt } from "lucide-react";
 import { formatTaka } from "@/lib/money";
-import { useT } from "@/lib/i18n";
 import { Sheet } from "./Sheet";
 import { OrderProgress, orderStatusLine } from "./OrderProgress";
 
@@ -28,9 +27,8 @@ export function MyOrdersSheet({
   orders: GuestOrder[];
   qrSlug: string;
 }) {
-  const t = useT();
   return (
-    <Sheet open={open} onClose={onClose} title={t("yourOrders")} Icon={Receipt}>
+    <Sheet open={open} onClose={onClose} title={"Your orders"} Icon={Receipt}>
       {orders.length === 0 ? (
         <p className="py-8 text-center text-sm text-ink/60">No orders yet. Add something from the menu!</p>
       ) : (

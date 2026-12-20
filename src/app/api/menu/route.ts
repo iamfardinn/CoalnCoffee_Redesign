@@ -40,7 +40,6 @@ export async function GET(request: NextRequest) {
       return {
         id: item.id,
         name: item.name,
-        nameBn: item.nameBn,
         description: item.description,
         category: item.category,
         pricePoisha: item.pricePoisha,

@@ -8,7 +8,6 @@ import { MAX_ITEM_PRICE_TAKA, formatTaka } from "@/lib/money";
 export interface AdminMenuItem {
   id: string;
   name: string;
-  nameBn: string | null;
   category: string;
   pricePoisha: number;
   emoji: string;
@@ -30,7 +29,6 @@ async function errorFrom(res: Response, fallback: string): Promise<string> {
 /** Add dishes, switch them on/off and restock them. Every server error is shown. */
 export function MenuAdminCard({ items, onChanged }: { items: AdminMenuItem[]; onChanged: () => void }) {
   const [newName, setNewName] = useState("");
-  const [newNameBn, setNewNameBn] = useState("");
   const [newCategory, setNewCategory] = useState("Quick Bites");
   const [newPrice, setNewPrice] = useState("450");
   const [newPrepType, setNewPrepType] = useState<"PRE_COOKED" | "COOK_ON_DEMAND">("COOK_ON_DEMAND");
@@ -69,7 +67,6 @@ export function MenuAdminCard({ items, onChanged }: { items: AdminMenuItem[]; on
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: newName,
-          nameBn: newNameBn || undefined,
           category: newCategory,
           priceTaka: Number(newPrice),
           prepType: newPrepType,
@@ -84,7 +81,6 @@ export function MenuAdminCard({ items, onChanged }: { items: AdminMenuItem[]; on
       }
       setSaved(`${newName.trim()} was added to the menu.`);
       setNewName("");
-      setNewNameBn("");
       onChanged();
     } catch {
       setError("Couldn't reach the server. Check the connection and try again.");
@@ -108,14 +104,6 @@ export function MenuAdminCard({ items, onChanged }: { items: AdminMenuItem[]; on
             required
             aria-label="Dish name"
             className={`${field} col-span-2`}
-          />
-          <input
-            type="text"
-            placeholder="বাংলা নাম (optional)"
-            value={newNameBn}
-            onChange={(e) => setNewNameBn(e.target.value)}
-            aria-label="Bangla name (optional)"
-            className={`${field} col-span-2 font-bangla`}
           />
           <input
             type="text"
@@ -197,9 +185,7 @@ export function MenuAdminCard({ items, onChanged }: { items: AdminMenuItem[]; on
                   {item.emoji}
                 </span>
                 <div className="min-w-0">
-                  <div className="font-condensed uppercase text-base leading-tight tracking-wide truncate">{item.name}</div>
-                  {item.nameBn && <div className="font-bangla text-xs text-ink/60 truncate">{item.nameBn}</div>}
-                  <div className="font-mono-num text-[10px] uppercase tracking-wider text-ink/55">
+                  <div className="font-condensed uppercase text-base leading-tight tracking-wide truncate">{item.name}</div>                  <div className="font-mono-num text-[10px] uppercase tracking-wider text-ink/55">
                     {formatTaka(item.pricePoisha)} · {item.prepType === "PRE_COOKED" ? "ready-made" : "to order"} ·{" "}
                     {item.basePrepMinutes}m{item.soldOut ? " · sold out" : ""}
                   </div>

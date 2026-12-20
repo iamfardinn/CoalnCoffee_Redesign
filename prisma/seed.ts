@@ -31,7 +31,6 @@ const isLocalDev = () =>
 
 type SeedItem = {
   name: string;
-  nameBn: string;
   description: string;
   category: string;
   priceTaka: number;
@@ -45,21 +44,21 @@ type SeedItem = {
 
 const MENU: SeedItem[] = [
   // Drinks
-  { name: "Nitro Cold Brew", nameBn: "নাইট্রো কোল্ড ব্রু", description: "Smooth 18-hour slow-steeped coffee, poured with nitrogen.", category: "Craft Drinks", priceTaka: 320, emoji: "☕", tags: "Instant Pour,Best Seller", prepType: "PRE_COOKED", basePrepMinutes: 2, station: "BEVERAGE", stockQuantity: null },
-  { name: "Yuzu Matcha Fizz", nameBn: "ইউজু মাচা ফিজ", description: "Matcha layered over sparkling yuzu tonic.", category: "Craft Drinks", priceTaka: 380, emoji: "🍵", tags: "Refreshing,Signature", prepType: "COOK_ON_DEMAND", basePrepMinutes: 4, station: "BEVERAGE", stockQuantity: 14 },
-  { name: "Salted Caramel Shakerato", nameBn: "সল্টেড ক্যারামেল শেকারাতো", description: "Double ristretto shaken hard with sea-salt caramel and oat cream.", category: "Craft Drinks", priceTaka: 350, emoji: "🧊", tags: "Barista Pick", prepType: "COOK_ON_DEMAND", basePrepMinutes: 4, station: "BEVERAGE", stockQuantity: null },
+  { name: "Nitro Cold Brew", description: "Smooth 18-hour slow-steeped coffee, poured with nitrogen.", category: "Craft Drinks", priceTaka: 320, emoji: "☕", tags: "Instant Pour,Best Seller", prepType: "PRE_COOKED", basePrepMinutes: 2, station: "BEVERAGE", stockQuantity: null },
+  { name: "Yuzu Matcha Fizz", description: "Matcha layered over sparkling yuzu tonic.", category: "Craft Drinks", priceTaka: 380, emoji: "🍵", tags: "Refreshing,Signature", prepType: "COOK_ON_DEMAND", basePrepMinutes: 4, station: "BEVERAGE", stockQuantity: 14 },
+  { name: "Salted Caramel Shakerato", description: "Double ristretto shaken hard with sea-salt caramel and oat cream.", category: "Craft Drinks", priceTaka: 350, emoji: "🧊", tags: "Barista Pick", prepType: "COOK_ON_DEMAND", basePrepMinutes: 4, station: "BEVERAGE", stockQuantity: null },
   // Quick bites
-  { name: "Butter Croissant", nameBn: "বাটার ক্রোয়াসাঁ", description: "Flaky butter croissant, warmed until crisp.", category: "Quick Bites", priceTaka: 220, emoji: "🥐", tags: "Ready Fast,Warm", prepType: "PRE_COOKED", basePrepMinutes: 2, station: "MAIN_KITCHEN", stockQuantity: 10 },
-  { name: "Truffle Parmesan Fries", nameBn: "ট্রাফল পারমেজান ফ্রাইজ", description: "Crispy fries tossed in truffle oil and parmesan.", category: "Quick Bites", priceTaka: 350, emoji: "🍟", tags: "Crispy,Shareable", prepType: "COOK_ON_DEMAND", basePrepMinutes: 6, station: "FRYER", stockQuantity: null },
-  { name: "Karaage Popcorn Chicken", nameBn: "কারাগে পপকর্ন চিকেন", description: "Ginger-soy crispy chicken bites with spicy mayo.", category: "Quick Bites", priceTaka: 450, emoji: "🍗", tags: "Crispy,Spicy", prepType: "COOK_ON_DEMAND", basePrepMinutes: 8, station: "FRYER", stockQuantity: 12 },
+  { name: "Butter Croissant", description: "Flaky butter croissant, warmed until crisp.", category: "Quick Bites", priceTaka: 220, emoji: "🥐", tags: "Ready Fast,Warm", prepType: "PRE_COOKED", basePrepMinutes: 2, station: "MAIN_KITCHEN", stockQuantity: 10 },
+  { name: "Truffle Parmesan Fries", description: "Crispy fries tossed in truffle oil and parmesan.", category: "Quick Bites", priceTaka: 350, emoji: "🍟", tags: "Crispy,Shareable", prepType: "COOK_ON_DEMAND", basePrepMinutes: 6, station: "FRYER", stockQuantity: null },
+  { name: "Karaage Popcorn Chicken", description: "Ginger-soy crispy chicken bites with spicy mayo.", category: "Quick Bites", priceTaka: 450, emoji: "🍗", tags: "Crispy,Spicy", prepType: "COOK_ON_DEMAND", basePrepMinutes: 8, station: "FRYER", stockQuantity: 12 },
   // Grill & mains
-  { name: "Pixel Smash Burger", nameBn: "পিক্সেল স্ম্যাশ বার্গার", description: "Double smashed beef patty, cheddar, caramelised onion and house sauce on brioche.", category: "Grill & Mains", priceTaka: 690, emoji: "🍔", tags: "Chef Pick,Limited", prepType: "COOK_ON_DEMAND", basePrepMinutes: 12, station: "GRILL", stockQuantity: 8 },
-  { name: "Hot Honey Chicken Sando", nameBn: "হট হানি চিকেন স্যান্ডো", description: "Fried chicken thigh, chilli honey glaze, pickled slaw.", category: "Grill & Mains", priceTaka: 590, emoji: "🥪", tags: "Spicy,Crispy", prepType: "COOK_ON_DEMAND", basePrepMinutes: 11, station: "FRYER", stockQuantity: 10 },
-  { name: "Miso Glazed Salmon Bowl", nameBn: "মিসো গ্লেজড স্যামন বোল", description: "Seared salmon, rice, edamame, avocado and sesame.", category: "Grill & Mains", priceTaka: 890, emoji: "🥗", tags: "High Protein", prepType: "COOK_ON_DEMAND", basePrepMinutes: 13, station: "MAIN_KITCHEN", stockQuantity: 6 },
-  { name: "Wood-Fired Margherita", nameBn: "উড-ফায়ার্ড মার্গারিটা", description: "Tomato, mozzarella, fresh basil and olive oil.", category: "Grill & Mains", priceTaka: 750, emoji: "🍕", tags: "Vegetarian", prepType: "COOK_ON_DEMAND", basePrepMinutes: 10, station: "MAIN_KITCHEN", stockQuantity: null },
+  { name: "Pixel Smash Burger", description: "Double smashed beef patty, cheddar, caramelised onion and house sauce on brioche.", category: "Grill & Mains", priceTaka: 690, emoji: "🍔", tags: "Chef Pick,Limited", prepType: "COOK_ON_DEMAND", basePrepMinutes: 12, station: "GRILL", stockQuantity: 8 },
+  { name: "Hot Honey Chicken Sando", description: "Fried chicken thigh, chilli honey glaze, pickled slaw.", category: "Grill & Mains", priceTaka: 590, emoji: "🥪", tags: "Spicy,Crispy", prepType: "COOK_ON_DEMAND", basePrepMinutes: 11, station: "FRYER", stockQuantity: 10 },
+  { name: "Miso Glazed Salmon Bowl", description: "Seared salmon, rice, edamame, avocado and sesame.", category: "Grill & Mains", priceTaka: 890, emoji: "🥗", tags: "High Protein", prepType: "COOK_ON_DEMAND", basePrepMinutes: 13, station: "MAIN_KITCHEN", stockQuantity: 6 },
+  { name: "Wood-Fired Margherita", description: "Tomato, mozzarella, fresh basil and olive oil.", category: "Grill & Mains", priceTaka: 750, emoji: "🍕", tags: "Vegetarian", prepType: "COOK_ON_DEMAND", basePrepMinutes: 10, station: "MAIN_KITCHEN", stockQuantity: null },
   // Desserts
-  { name: "Matcha Basque Cheesecake", nameBn: "মাচা বাস্ক চিজকেক", description: "Caramelised crust with a soft matcha cream centre.", category: "Desserts", priceTaka: 420, emoji: "🍰", tags: "Limited Batch,Ready Fast", prepType: "PRE_COOKED", basePrepMinutes: 3, station: "MAIN_KITCHEN", stockQuantity: 4 },
-  { name: "Espresso Brownie Sundae", nameBn: "এসপ্রেসো ব্রাউনি সানডে", description: "Dark-chocolate brownie with vanilla ice cream.", category: "Desserts", priceTaka: 390, emoji: "🍨", tags: "Sweet", prepType: "PRE_COOKED", basePrepMinutes: 3, station: "MAIN_KITCHEN", stockQuantity: 9 },
+  { name: "Matcha Basque Cheesecake", description: "Caramelised crust with a soft matcha cream centre.", category: "Desserts", priceTaka: 420, emoji: "🍰", tags: "Limited Batch,Ready Fast", prepType: "PRE_COOKED", basePrepMinutes: 3, station: "MAIN_KITCHEN", stockQuantity: 4 },
+  { name: "Espresso Brownie Sundae", description: "Dark-chocolate brownie with vanilla ice cream.", category: "Desserts", priceTaka: 390, emoji: "🍨", tags: "Sweet", prepType: "PRE_COOKED", basePrepMinutes: 3, station: "MAIN_KITCHEN", stockQuantity: 9 },
 ];
 
 async function main() {
@@ -100,13 +99,13 @@ async function main() {
     }
   }
 
-  // Menu (prices in poisha); existing items get taka prices and Bangla names by name
+  // Menu (prices in poisha); existing items get taka prices by name
   for (const [index, item] of MENU.entries()) {
     const { priceTaka, ...rest } = item;
     const data = { ...rest, pricePoisha: taka(priceTaka), sortOrder: index + 1 };
     const found = await prisma.menuItem.findFirst({ where: { restaurantId: restaurant.id, name: item.name } });
     if (found) {
-      await prisma.menuItem.update({ where: { id: found.id }, data: { nameBn: data.nameBn, pricePoisha: data.pricePoisha } });
+      await prisma.menuItem.update({ where: { id: found.id }, data: { pricePoisha: data.pricePoisha } });
     } else {
       await prisma.menuItem.create({ data: { restaurantId: restaurant.id, ...data } });
     }

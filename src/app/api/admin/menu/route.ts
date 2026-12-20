@@ -7,7 +7,6 @@ import { MAX_ITEM_PRICE_TAKA, takaToPoisha } from "@/lib/money";
 
 const createMenuSchema = z.object({
   name: z.string().trim().min(2).max(80),
-  nameBn: z.string().trim().max(80).optional(),
   description: z.string().trim().max(240).optional(),
   category: z.string().trim().min(2).max(40),
   /** Price in taka, as typed by the manager */
@@ -48,7 +47,6 @@ export async function POST(request: Request) {
       data: {
         restaurantId,
         name: d.name,
-        nameBn: d.nameBn || null,
         description: d.description || null,
         category: d.category,
         pricePoisha: takaToPoisha(d.priceTaka),

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
-import { ChevronRight, Languages, RefreshCw } from "lucide-react";
+import { ChevronRight, RefreshCw } from "lucide-react";
 import { Wordmark } from "@/components/brand/Brand";
 import { CustomerPortalClient, type MenuPreview } from "@/components/home/CustomerPortalClient";
 import { OrderProgress, orderStatusLine } from "@/components/customer/OrderProgress";
@@ -11,7 +11,6 @@ import { useCartStore } from "@/store/useCartStore";
 import { useTableHeartbeat } from "@/lib/useTableHeartbeat";
 import { sfx } from "@/lib/sound";
 import { isOpenStatus } from "@/lib/orderStatus";
-import { useLangToggle, useT } from "@/lib/i18n";
 import { GuestDetails, readSavedGuest, type GuestProfile } from "@/components/customer/GuestDetails";
 import { BasketButton } from "@/components/customer/Basket";
 import { CheckoutSheet, type CartEstimate } from "@/components/customer/CheckoutSheet";
@@ -59,8 +58,6 @@ function newRequestId(): string {
  */
 export function TableExperienceClient({ qrSlug }: { qrSlug: string }) {
   const router = useRouter();
-  const t = useT();
-  const langToggle = useLangToggle();
   const { items: cart, notes, soundEnabled, setQrSlug, addItem, decrementItem, clearCart, setNotes } =
     useCartStore();
 
@@ -128,7 +125,7 @@ export function TableExperienceClient({ qrSlug }: { qrSlug: string }) {
       try {
         res = await init(profile ?? {});
       } catch {
-        return { ok: false, error: t("networkProblem") };
+        return { ok: false, error: "Couldn't reach the café. Check your connection and try again." };
       }
       const data = await res.json().catch(() => ({}));
       if (!res.ok) return { ok: false, error: data.error as string | undefined, field: data.field };
@@ -157,7 +154,7 @@ export function TableExperienceClient({ qrSlug }: { qrSlug: string }) {
       }
       return { ok: true as const };
     },
-    [fetchOrders, qrSlug, t]
+    [fetchOrders, qrSlug]
   );
 
   // First load: resume this phone's visit, or ask for name and number.
@@ -259,7 +256,6 @@ export function TableExperienceClient({ qrSlug }: { qrSlug: string }) {
       addItem({
         menuItemId: live.id,
         name: live.name,
-        nameBn: live.nameBn,
         pricePoisha: live.pricePoisha,
         emoji: live.emoji,
         imageUrl: live.imageUrl,
@@ -315,7 +311,7 @@ export function TableExperienceClient({ qrSlug }: { qrSlug: string }) {
       router.push(`/t/${qrSlug}/order/${data.order.id}`);
     } catch {
       // Same checkout id on the next tap, so a retry can't order twice
-      setOrderError(t("networkProblem"));
+      setOrderError("Couldn't reach the café. Check your connection and try again.");
     } finally {
       setPlacing(false);
     }
@@ -369,16 +365,6 @@ export function TableExperienceClient({ qrSlug }: { qrSlug: string }) {
 
   return (
     <>
-      <button
-        type="button"
-        onClick={langToggle.toggle}
-        className="fixed top-3 right-3 z-50 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-ink/85 text-cream text-xs font-bold backdrop-blur border border-cream/15 hover:bg-ink"
-        aria-label={langToggle.lang === "en" ? "বাংলায় দেখুন" : "Show in English"}
-      >
-        <Languages className="w-3.5 h-3.5" />
-        <span className={langToggle.lang === "en" ? "font-bangla" : ""}>{langToggle.label}</span>
-      </button>
-
       <CustomerPortalClient
         restaurantName={restaurant?.name || "Coal & Coffee"}
         tagline={restaurant?.tagline || ""}
@@ -429,7 +415,7 @@ export function TableExperienceClient({ qrSlug }: { qrSlug: string }) {
               <BasketButton
                 items={basketItems}
                 totalPoisha={total}
-                label={t("viewBasket")}
+                label={"View basket"}
                 onOpen={() => setCartOpen(true)}
               />
             )}

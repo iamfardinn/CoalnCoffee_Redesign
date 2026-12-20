@@ -7,7 +7,6 @@ import { Minus, Plus } from "lucide-react";
 import type { MenuCartControls, MenuPreview } from "./CustomerPortalClient";
 import { flyToBasket } from "@/lib/flyToBasket";
 import { formatTaka } from "@/lib/money";
-import { dishName, useLang } from "@/lib/i18n";
 
 /**
  * The menu as a product grid, in the style of a modern shop's "new arrivals"
@@ -50,7 +49,6 @@ function stockLine(item: MenuPreview) {
 
 function ProductCard({ item, col, cart }: { item: MenuPreview; col: number; cart?: MenuCartControls }) {
   const artRef = useRef<HTMLDivElement>(null);
-  const lang = useLang();
   const soldOut = item.isAvailable === false;
   const qty = cart?.qtyOf(item.id) ?? 0;
   const atLimit = typeof item.stockQuantity === "number" && qty >= item.stockQuantity;
@@ -146,15 +144,7 @@ function ProductCard({ item, col, cart }: { item: MenuPreview; col: number; cart
       )}
 
       <div className="mt-4 space-y-1">
-        <h3
-          className={`text-ink leading-tight ${
-            lang === "bn" && item.nameBn
-              ? "font-bangla font-semibold text-lg"
-              : "font-condensed uppercase text-lg sm:text-xl tracking-wide"
-          }`}
-        >
-          {dishName(item, lang)}
-        </h3>
+        <h3 className="text-ink leading-tight font-condensed uppercase text-lg sm:text-xl tracking-wide">{item.name}</h3>
         <p className="font-mono-num font-bold text-sm text-ink">{formatTaka(item.pricePoisha)}</p>
         <p className="font-mono-num text-[11px] text-ink/55">{stockLine(item)}</p>
       </div>

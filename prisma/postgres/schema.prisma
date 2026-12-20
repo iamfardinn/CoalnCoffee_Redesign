@@ -106,8 +106,6 @@ model MenuItem {
   restaurantId    String
   restaurant      Restaurant  @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
   name            String
-  // Bangla name, shown when the guest picks বাংলা
-  nameBn          String?
   description     String?
   category        String
   pricePoisha     Int
