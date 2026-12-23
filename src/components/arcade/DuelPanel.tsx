@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Crown, Loader2, Swords, Timer, Trophy, Users, X } from "lucide-react";
 import { RickshawRushGame, type RivalGhost } from "./RickshawRushGame";
@@ -46,7 +46,8 @@ function Scoreboard({ duel, myTableId }: { duel: DuelDto; myTableId: string }) {
   );
 }
 
-export function DuelPanel({
+/** Memoised: the order page ticks every second, and the duel doesn't need to hear about it. */
+export const DuelPanel = memo(function DuelPanel({
   duel: handle,
   alias,
   soundEnabled,
@@ -318,7 +319,7 @@ export function DuelPanel({
       )}
     </div>
   );
-}
+});
 
 function ResultCard({ duel, myTableId, onClose }: { duel: DuelDto; myTableId: string; onClose: () => void }) {
   const mine = duel.challenger.tableId === myTableId ? duel.challenger : duel.opponent;

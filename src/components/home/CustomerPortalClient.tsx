@@ -1,22 +1,19 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import Image from "next/image";
+import { memo, useEffect, useRef, useState } from "react";
 import { motion, type Variants } from "framer-motion";
 import {
   ArrowRight,
   Flame,
-  Gamepad2,
-  KeyRound,
-  QrCode,
   Receipt,
-  Timer,
   Utensils,
 } from "lucide-react";
 import { Wordmark } from "@/components/brand/Brand";
 import { SplitReveal } from "@/components/ui/text-effects";
 import { ArcadeShowcase } from "./ArcadeShowcase";
 import { MenuGrid } from "./MenuGrid";
+import { ScrollBand } from "./ScrollBand";
+import { HowItWorks } from "./HowItWorks";
 
 export interface MenuPreview {
   id: string;
@@ -48,22 +45,6 @@ export interface TableOrdering {
 /** Basket controls for the menu cards; table mode passes them through `ordering`. */
 export type MenuCartControls = Pick<TableOrdering, "qtyOf" | "onAdd" | "onDecrement">;
 
-/**
- * Demo food photography (Unsplash). Swap these for the café's own photos:
- * drop them in /public/food/ and change the src to "/food/<file>.jpg".
- */
-const PHOTOS = {
-  burger: "https://images.unsplash.com/photo-1550547660-d9450f859349?w=1000&q=80&auto=format&fit=crop",
-
-};
-
-const STEPS = [
-  { Icon: QrCode, title: "Scan your table", body: "Every table has its own QR. Scan it, tell us your name and number, and the menu opens." },
-  { Icon: KeyRound, title: "Order with your table code", body: "Pick your food, then enter the 4-digit code your waiter gives you. That books your table." },
-  { Icon: Timer, title: "Watch it move", body: "See every step live: waiter confirms, kitchen cooks, waiter serves." },
-  { Icon: Gamepad2, title: "Play while you wait", body: "Snake, Brick Breaker or Space Invaders. Your phone chimes when food's ready." },
-];
-
 /** Fixed spark positions (not random, so server and browser render the same) */
 const EMBERS = [
   { left: "8%", size: 4, time: "11s", delay: "0s", drift: "40px" },
@@ -77,8 +58,6 @@ const EMBERS = [
   { left: "88%", size: 5, time: "12.5s", delay: "2s", drift: "25px" },
   { left: "95%", size: 3, time: "10.5s", delay: "7s", drift: "-40px" },
 ];
-
-const MARQUEE = ["Fresh hot", "Made to order", "No queue", "Scan & eat", "Live kitchen ETA", "Retro arcade"];
 
 const rise: Variants = {
   hidden: { opacity: 0, y: 28 },
@@ -132,18 +111,23 @@ function LoopVideo({
       else void video.play().catch(() => {});
     };
 
-    let observer: IntersectionObserver | undefined;
-    if (lazy) {
-      observer = new IntersectionObserver(
-        ([entry]) => {
-          if (entry.isIntersecting) setNear(true);
-          onScreen = entry.intersectionRatio > 0;
-          apply();
-        },
-        { rootMargin: "300px 0px", threshold: [0, 0.01] }
-      );
-      observer.observe(video);
-    }
+    // Every clip pauses once it's scrolled away (decoding video off screen costs phones
+    // frames while they scroll the menu). Lazy clips also wait to download until they're near.
+    const nearBy = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) setNear(true);
+      },
+      { rootMargin: "300px 0px" }
+    );
+    const visible = new IntersectionObserver(
+      ([entry]) => {
+        onScreen = entry.isIntersecting;
+        apply();
+      },
+      { threshold: 0 }
+    );
+    if (lazy) nearBy.observe(video);
+    visible.observe(video);
 
     apply();
     // A lazy clip gets its src later; start it once it has data
@@ -152,7 +136,8 @@ function LoopVideo({
     // Browsers pause background-tab video; pick up again when the guest comes back
     document.addEventListener("visibilitychange", apply);
     return () => {
-      observer?.disconnect();
+      nearBy.disconnect();
+      visible.disconnect();
       video.removeEventListener("canplay", apply);
       reduce.removeEventListener("change", apply);
       document.removeEventListener("visibilitychange", apply);
@@ -207,6 +192,204 @@ function PillLink({
     </motion.span>
   );
 }
+
+/** Memoised: tapping + in the menu must not re-draw the hero and its video. */
+const Hero = memo(function Hero({
+  tagline,
+  guestName,
+  tableNumber,
+}: {
+  tagline: string;
+  /** Set on a table's page */
+  guestName?: string;
+  tableNumber?: string;
+}) {
+  return (
+    <>
+      {/* ── Hero ───────────────────────────────────────────── */}
+      {/* The café's own portrait dessert reel (public/hero/dessert.mp4).
+          Phones: it fills the hero behind the words, dimmed.
+          md and up: a split layout. Headline on the left, the reel on the right as a tall
+          card shown whole, so a portrait clip is never stretched across a wide screen.
+          Each copy is gated to its screen size, so only one ever downloads and plays. */}
+      <section className="relative overflow-hidden bg-ink min-h-[85svh] md:min-h-[86vh] flex items-center">
+        {/* Warm light behind the reel (also shows while it loads) */}
+        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_30%_100%,rgba(214,47,36,0.22),transparent_55%),radial-gradient(ellipse_at_75%_45%,rgba(227,120,30,0.32),transparent_50%)]" />
+
+        {/* Phones: full-bleed reel behind the words */}
+        <div aria-hidden className="absolute inset-0 md:hidden">
+          <LoopVideo src="/hero/dessert.mp4" media="(max-width: 767px)" />
+          <div className="absolute inset-0 bg-ink/60" />
+          <div className="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-ink/90 to-transparent" />
+        </div>
+
+        {/* md and up: sparks drifting up across the hero */}
+        <div aria-hidden className="absolute inset-0 hidden md:block pointer-events-none">
+          {EMBERS.map((e, i) => (
+            <span
+              key={i}
+              className="ember"
+              style={
+                {
+                  left: e.left,
+                  width: e.size,
+                  height: e.size,
+                  "--ember-time": e.time,
+                  "--ember-delay": e.delay,
+                  "--ember-drift": e.drift,
+                } as React.CSSProperties
+              }
+            />
+          ))}
+        </div>
+        {/* Plain see-through grain: a blend mode here would re-blend the hero every video frame */}
+        <div aria-hidden className="absolute inset-0 film-grain mix-blend-normal! opacity-[0.05] pointer-events-none" />
+
+        <div className="relative z-10 max-w-6xl w-full mx-auto px-5 sm:px-8 py-20 md:py-16 grid grid-cols-1 md:grid-cols-[1.15fr_0.85fr] gap-12 lg:gap-16 items-center">
+          <motion.div variants={stagger} initial="hidden" animate="show" className="space-y-6">
+            <motion.p
+              variants={rise}
+              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full border border-mustard-400/40 text-[11px] font-bold uppercase tracking-[0.25em] text-mustard-400"
+            >
+              <Flame className="w-3.5 h-3.5" />
+              {guestName ? `Welcome, ${guestName}, table ${tableNumber}` : tagline}
+            </motion.p>
+
+            <SplitReveal
+              as="h1"
+              trigger="mount"
+              delay={0.15}
+              className="font-display text-cream text-[3.6rem] sm:text-7xl md:text-[4.5rem] lg:text-[5.75rem] xl:text-[6.5rem] leading-[0.92] drop-shadow-[0_4px_24px_rgba(0,0,0,0.6)]"
+              lines={[
+                ["Fresh hot ", { text: "&", className: "text-mustard-400" }],
+                ["made to ", { text: "love.", scribble: "text-tomato" }],
+              ]}
+            />
+            <motion.p variants={rise} className="text-cream/75 max-w-md leading-relaxed text-[15px]">
+              {guestName
+                ? "Pick your food from the menu below, then enter the table code your waiter gives you. You'll see every step until it reaches your table."
+                : "Grab a seat, scan the QR on your table and order straight from your phone. No queue, no waving: just a live countdown to your plate."}
+            </motion.p>
+            <motion.div variants={rise} className="flex flex-wrap gap-3 pt-2">
+              <PillLink href="#menu">
+                Order now <ArrowRight className="w-4 h-4" />
+              </PillLink>
+              <PillLink href="#menu" tone="outline">
+                Browse menu
+              </PillLink>
+            </motion.div>
+            <motion.dl variants={rise} className="hidden md:grid grid-cols-3 gap-6 pt-6 mt-2 border-t border-cream/10 max-w-lg">
+              {[
+                ["Live", "kitchen countdown"],
+                ["Zero", "queue or waving"],
+                ["Arcade", "while you wait"],
+              ].map(([big, small]) => (
+                <div key={big}>
+                  <dt className="font-display text-3xl leading-none text-mustard-400">{big}</dt>
+                  <dd className="mt-1 text-[11px] uppercase tracking-[0.18em] text-cream/55">{small}</dd>
+                </div>
+              ))}
+            </motion.dl>
+          </motion.div>
+
+          {/* md and up: the reel as a tall card, shown whole */}
+          <div aria-hidden className="relative hidden md:block justify-self-center w-full max-w-[290px] lg:max-w-[340px] my-8">
+            <div className="absolute -inset-16 rounded-full bg-[radial-gradient(ellipse_at_center,rgba(214,47,36,0.32),transparent_70%)]" />
+
+            <motion.div
+              initial={{ opacity: 0, y: 50, rotate: 0 }}
+              animate={{ opacity: 1, y: 0, rotate: 3 }}
+              transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1], delay: 0.25 }}
+              className="relative z-10"
+            >
+              <div className="relative aspect-[9/16] rounded-[36px] overflow-hidden border-[6px] border-ink-soft bg-ink-soft shadow-[0_50px_90px_-30px_rgba(0,0,0,0.95)]">
+                <LoopVideo src="/hero/dessert.mp4" media="(min-width: 768px)" />
+                <div className="absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-ink/85 to-transparent" />
+                <span className="absolute left-5 bottom-5 inline-flex items-center gap-2 font-mono-num text-[10px] uppercase tracking-[0.2em] text-cream/90">
+                  <span className="w-1.5 h-1.5 rounded-full bg-tomato animate-pulse" /> From our pastry bench
+                </span>
+              </div>
+              <div className="absolute -left-8 top-12 w-24 h-24 rounded-full bg-mustard-400 text-ink flex flex-col items-center justify-center -rotate-[15deg] shadow-[0_14px_30px_-10px_rgba(0,0,0,0.7)]">
+                <span className="font-display text-2xl leading-none">Fresh</span>
+                <span className="text-[10px] font-bold uppercase tracking-wider">made daily</span>
+              </div>
+            </motion.div>
+          </div>
+        </div>
+      </section>
+    </>
+  );
+});
+
+/** Memoised for the same reason as the hero. */
+const KitchenClip = memo(function KitchenClip() {
+  return (
+    <>
+      {/* ── Kitchen clip ──────────────────────────────────── */}
+      {/* Phones: heading, then the portrait clip as a tall card, then the button.
+          md and up: clip on the left (mirroring the hero card), words on the right. */}
+      <section className="relative overflow-hidden bg-ink text-cream">
+        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_30%_60%,rgba(214,47,36,0.35),transparent_60%)]" />
+        <div className="relative max-w-6xl mx-auto px-5 sm:px-8 py-16 md:py-20 grid grid-cols-1 md:grid-cols-[0.85fr_1.15fr] gap-10 md:gap-14 items-center">
+          <motion.div
+            variants={stagger}
+            initial="hidden"
+            whileInView="show"
+            viewport={{ once: true, amount: 0.3 }}
+            className="space-y-4 text-center md:text-left md:order-2"
+          >
+            <motion.p variants={rise} className="text-xs font-bold uppercase tracking-[0.25em] text-mustard-400">
+              Straight from our kitchen
+            </motion.p>
+            <SplitReveal
+              className="font-display font-bold text-5xl sm:text-6xl leading-[1.02] text-cream"
+              lines={[
+                ["Dipped, dripping"],
+                ["& ", { text: "done right.", className: "text-tomato", scribble: "text-mustard-400" }],
+              ]}
+            />
+            <motion.p variants={rise} className="text-cream/75 max-w-md mx-auto md:mx-0 leading-relaxed">
+              Sauces made in-house and everything cooked the moment you order. Nothing sits under a heat lamp
+              waiting for you.
+            </motion.p>
+            <motion.div variants={rise} className="hidden md:flex pt-2">
+              <PillLink href="#menu">
+                Order now <ArrowRight className="w-4 h-4" />
+              </PillLink>
+            </motion.div>
+          </motion.div>
+
+          <motion.div
+            initial={{ opacity: 0, y: 40, rotate: 0 }}
+            whileInView={{ opacity: 1, y: 0, rotate: -2 }}
+            viewport={{ once: true, amount: 0.2 }}
+            transition={{ duration: 0.8, ease: "easeOut" }}
+            className="relative mx-auto w-[78%] max-w-[320px] md:max-w-[340px] md:order-1 md:justify-self-start"
+          >
+            <div className="relative aspect-[9/16] rounded-[32px] overflow-hidden border-4 border-ink-soft bg-ink-soft shadow-[0_40px_80px_-30px_rgba(214,47,36,0.6)]">
+              <LoopVideo src="/hero/kitchen.mp4" lazy />
+              <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-ink/70 to-transparent" />
+            </div>
+            <div className="absolute -top-4 -right-4 w-20 h-20 rounded-full bg-mustard-400 text-ink flex flex-col items-center justify-center rotate-12 shadow-lg">
+              <Flame className="w-5 h-5 text-tomato" />
+              <span className="text-[10px] font-bold uppercase tracking-wider leading-tight text-center">
+                Made
+                <br />
+                fresh
+              </span>
+            </div>
+          </motion.div>
+
+          <div className="flex justify-center md:hidden">
+            <PillLink href="#menu">
+              Order now <ArrowRight className="w-4 h-4" />
+            </PillLink>
+          </div>
+        </div>
+      </section>
+    </>
+  );
+});
 
 export function CustomerPortalClient({
   restaurantName,
@@ -272,258 +455,18 @@ export function CustomerPortalClient({
         </div>
       </header>
 
-      {/* ── Hero ───────────────────────────────────────────── */}
-      {/* The café's own portrait dessert reel (public/hero/dessert.mp4).
-          Phones: it fills the hero behind the words, dimmed.
-          md and up: a split layout. Headline on the left, the reel on the right as a tall
-          card shown whole, so a portrait clip is never stretched across a wide screen.
-          Each copy is gated to its screen size, so only one ever downloads and plays. */}
-      <section className="relative overflow-hidden bg-ink min-h-[85svh] md:min-h-[86vh] flex items-center">
-        {/* Warm light behind the reel (also shows while it loads) */}
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_30%_100%,rgba(214,47,36,0.22),transparent_55%),radial-gradient(ellipse_at_75%_45%,rgba(227,120,30,0.32),transparent_50%)]" />
+      <Hero tagline={tagline} guestName={ordering?.guestName} tableNumber={ordering?.tableNumber} />
 
-        {/* Phones: full-bleed reel behind the words */}
-        <div aria-hidden className="absolute inset-0 md:hidden">
-          <LoopVideo src="/hero/dessert.mp4" media="(max-width: 767px)" />
-          <div className="absolute inset-0 bg-ink/60" />
-          <div className="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-ink/90 to-transparent" />
-        </div>
+      {/* ── What a visit looks like, sliding as you scroll ── */}
+      <ScrollBand />
 
-        {/* md and up: sparks drifting up across the hero */}
-        <div aria-hidden className="absolute inset-0 hidden md:block pointer-events-none">
-          {EMBERS.map((e, i) => (
-            <span
-              key={i}
-              className="ember"
-              style={
-                {
-                  left: e.left,
-                  width: e.size,
-                  height: e.size,
-                  "--ember-time": e.time,
-                  "--ember-delay": e.delay,
-                  "--ember-drift": e.drift,
-                } as React.CSSProperties
-              }
-            />
-          ))}
-        </div>
-        {/* Plain see-through grain: a blend mode here would re-blend the hero every video frame */}
-        <div aria-hidden className="absolute inset-0 film-grain mix-blend-normal! opacity-[0.05] pointer-events-none" />
-
-        <div className="relative z-10 max-w-6xl w-full mx-auto px-5 sm:px-8 py-20 md:py-16 grid grid-cols-1 md:grid-cols-[1.15fr_0.85fr] gap-12 lg:gap-16 items-center">
-          <motion.div variants={stagger} initial="hidden" animate="show" className="space-y-6">
-            <motion.p
-              variants={rise}
-              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full border border-mustard-400/40 text-[11px] font-bold uppercase tracking-[0.25em] text-mustard-400"
-            >
-              <Flame className="w-3.5 h-3.5" />
-              {ordering ? `Welcome, ${ordering.guestName} · Table ${ordering.tableNumber}` : tagline}
-            </motion.p>
-
-            <SplitReveal
-              as="h1"
-              trigger="mount"
-              delay={0.15}
-              className="font-display text-cream text-[3.6rem] sm:text-7xl md:text-[4.5rem] lg:text-[5.75rem] xl:text-[6.5rem] leading-[0.92] drop-shadow-[0_4px_24px_rgba(0,0,0,0.6)]"
-              lines={[
-                ["Fresh hot ", { text: "&", className: "text-mustard-400" }],
-                ["made to ", { text: "love.", scribble: "text-tomato" }],
-              ]}
-            />
-            <motion.p variants={rise} className="text-cream/75 max-w-md leading-relaxed text-[15px]">
-              {ordering
-                ? "Pick your food from the menu below, then enter the table code your waiter gives you. You'll see every step until it reaches your table."
-                : "Grab a seat, scan the QR on your table and order straight from your phone. No queue, no waving: just a live countdown to your plate."}
-            </motion.p>
-            <motion.div variants={rise} className="flex flex-wrap gap-3 pt-2">
-              <PillLink href="#menu">
-                Order now <ArrowRight className="w-4 h-4" />
-              </PillLink>
-              <PillLink href="#menu" tone="outline">
-                Browse menu
-              </PillLink>
-            </motion.div>
-            <motion.dl variants={rise} className="hidden md:grid grid-cols-3 gap-6 pt-6 mt-2 border-t border-cream/10 max-w-lg">
-              {[
-                ["Live", "kitchen countdown"],
-                ["Zero", "queue or waving"],
-                ["Arcade", "while you wait"],
-              ].map(([big, small]) => (
-                <div key={big}>
-                  <dt className="font-display text-3xl leading-none text-mustard-400">{big}</dt>
-                  <dd className="mt-1 text-[11px] uppercase tracking-[0.18em] text-cream/55">{small}</dd>
-                </div>
-              ))}
-            </motion.dl>
-          </motion.div>
-
-          {/* md and up: the reel as a tall card, shown whole */}
-          <div aria-hidden className="relative hidden md:block justify-self-center w-full max-w-[290px] lg:max-w-[340px] my-8">
-            <div className="absolute -inset-16 rounded-full bg-[radial-gradient(ellipse_at_center,rgba(214,47,36,0.32),transparent_70%)]" />
-
-            <motion.div
-              initial={{ opacity: 0, y: 50, rotate: 0 }}
-              animate={{ opacity: 1, y: 0, rotate: 3 }}
-              transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1], delay: 0.25 }}
-              className="relative z-10"
-            >
-              <div className="relative aspect-[9/16] rounded-[36px] overflow-hidden border-[6px] border-ink-soft bg-ink-soft shadow-[0_50px_90px_-30px_rgba(0,0,0,0.95)]">
-                <LoopVideo src="/hero/dessert.mp4" media="(min-width: 768px)" />
-                <div className="absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-ink/85 to-transparent" />
-                <span className="absolute left-5 bottom-5 inline-flex items-center gap-2 font-mono-num text-[10px] uppercase tracking-[0.2em] text-cream/90">
-                  <span className="w-1.5 h-1.5 rounded-full bg-tomato animate-pulse" /> From our pastry bench
-                </span>
-              </div>
-              <div className="absolute -left-8 top-12 w-24 h-24 rounded-full bg-mustard-400 text-ink flex flex-col items-center justify-center -rotate-[15deg] shadow-[0_14px_30px_-10px_rgba(0,0,0,0.7)]">
-                <span className="font-display text-2xl leading-none">Fresh</span>
-                <span className="text-[10px] font-bold uppercase tracking-wider">made daily</span>
-              </div>
-            </motion.div>
-          </div>
-        </div>
-      </section>
-
-      {/* ── Marquee strip ──────────────────────────────────── */}
-      <div className="bg-tomato text-cream overflow-hidden py-3 border-y-4 border-ink" aria-hidden>
-        <div className="marquee-track flex w-max gap-10 font-display font-bold text-2xl">
-          {[...MARQUEE, ...MARQUEE].map((w, i) => (
-            <span key={i} className="flex items-center gap-10">
-              {w} <Flame className="w-5 h-5 text-mustard-400" />
-            </span>
-          ))}
-        </div>
-      </div>
-
-      {/* ── Kitchen clip ──────────────────────────────────── */}
-      {/* Phones: heading, then the portrait clip as a tall card, then the button.
-          md and up: clip on the left (mirroring the hero card), words on the right. */}
-      <section className="relative overflow-hidden bg-ink text-cream">
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_30%_60%,rgba(214,47,36,0.35),transparent_60%)]" />
-        <div className="relative max-w-6xl mx-auto px-5 sm:px-8 py-16 md:py-20 grid grid-cols-1 md:grid-cols-[0.85fr_1.15fr] gap-10 md:gap-14 items-center">
-          <motion.div
-            variants={stagger}
-            initial="hidden"
-            whileInView="show"
-            viewport={{ once: true, amount: 0.3 }}
-            className="space-y-4 text-center md:text-left md:order-2"
-          >
-            <motion.p variants={rise} className="text-xs font-bold uppercase tracking-[0.25em] text-mustard-400">
-              Straight from our kitchen
-            </motion.p>
-            <SplitReveal
-              className="font-display font-bold text-5xl sm:text-6xl leading-[1.02] text-cream"
-              lines={[
-                ["Dipped, dripping"],
-                ["& ", { text: "done right.", className: "text-tomato", scribble: "text-mustard-400" }],
-              ]}
-            />
-            <motion.p variants={rise} className="text-cream/75 max-w-md mx-auto md:mx-0 leading-relaxed">
-              Sauces made in-house and everything cooked the moment you order. Nothing sits under a heat lamp
-              waiting for you.
-            </motion.p>
-            <motion.div variants={rise} className="hidden md:flex pt-2">
-              <PillLink href="#menu">
-                Order now <ArrowRight className="w-4 h-4" />
-              </PillLink>
-            </motion.div>
-          </motion.div>
-
-          <motion.div
-            initial={{ opacity: 0, y: 40, rotate: 0 }}
-            whileInView={{ opacity: 1, y: 0, rotate: -2 }}
-            viewport={{ once: true, amount: 0.2 }}
-            transition={{ duration: 0.8, ease: "easeOut" }}
-            className="relative mx-auto w-[78%] max-w-[320px] md:max-w-[340px] md:order-1 md:justify-self-start"
-          >
-            <div className="relative aspect-[9/16] rounded-[32px] overflow-hidden border-4 border-ink-soft bg-ink-soft shadow-[0_40px_80px_-30px_rgba(214,47,36,0.6)]">
-              <LoopVideo src="/hero/kitchen.mp4" lazy />
-              <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-ink/70 to-transparent" />
-            </div>
-            <div className="absolute -top-4 -right-4 w-20 h-20 rounded-full bg-mustard-400 text-ink flex flex-col items-center justify-center rotate-12 shadow-lg">
-              <Flame className="w-5 h-5 text-tomato" />
-              <span className="text-[10px] font-bold uppercase tracking-wider leading-tight text-center">
-                Made
-                <br />
-                fresh
-              </span>
-            </div>
-          </motion.div>
-
-          <div className="flex justify-center md:hidden">
-            <PillLink href="#menu">
-              Order now <ArrowRight className="w-4 h-4" />
-            </PillLink>
-          </div>
-        </div>
-      </section>
+      <KitchenClip />
 
       {/* ── What makes us different: the table arcade ─────── */}
       <ArcadeShowcase />
 
-      {/* ── Big burger + how it works ─────────────────────── */}
-      <section
-        id="how"
-        className="scroll-mt-20 max-w-6xl mx-auto px-5 sm:px-8 py-14 grid grid-cols-1 lg:grid-cols-2 gap-12 items-center"
-      >
-        <motion.div
-          initial={{ opacity: 0, x: -50, rotate: -6 }}
-          whileInView={{ opacity: 1, x: 0, rotate: 0 }}
-          viewport={{ once: true, amount: 0.3 }}
-          transition={{ duration: 0.8, ease: "easeOut" }}
-          className="relative aspect-square max-w-md mx-auto w-full"
-        >
-          <div className="absolute -inset-4 rounded-full bg-[radial-gradient(circle,rgba(244,178,35,0.35)_0%,transparent_68%)]" />
-          <div className="relative w-full h-full rounded-full overflow-hidden border-[10px] border-cream shadow-[0_30px_60px_-30px_rgba(29,19,15,0.7)] food-float">
-            <Image
-              src={PHOTOS.burger}
-              alt="A cheeseburger with lettuce and tomato"
-              fill
-              sizes="(min-width: 1024px) 448px, 90vw"
-              className="object-cover"
-            />
-          </div>
-          <motion.div
-            initial={{ scale: 0 }}
-            whileInView={{ scale: 1 }}
-            viewport={{ once: true }}
-            transition={{ delay: 0.5, type: "spring", stiffness: 200 }}
-            className="absolute top-4 right-2 w-24 h-24 rounded-full bg-tomato text-cream flex flex-col items-center justify-center rotate-12 shadow-lg"
-          >
-            <span className="font-display text-2xl leading-none">100%</span>
-            <span className="text-[10px] font-bold uppercase tracking-wider">Fresh</span>
-          </motion.div>
-        </motion.div>
-
-        <motion.div
-          variants={stagger}
-          initial="hidden"
-          whileInView="show"
-          viewport={{ once: true, amount: 0.25 }}
-          className="space-y-8"
-        >
-          <SplitReveal
-            className="font-display font-bold text-5xl sm:text-6xl leading-[1.02] text-ink"
-            lines={[
-              ["Fresh-hot & made"],
-              ["to ", { text: "order", className: "text-tomato", scribble: "text-mustard-400" }],
-            ]}
-          />
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-7">
-            {STEPS.map(({ Icon, title, body }) => (
-              <motion.div key={title} variants={rise} className="flex gap-3">
-                <div className="shrink-0 w-11 h-11 rounded-2xl bg-ink text-mustard-400 flex items-center justify-center">
-                  <Icon className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="font-bold text-ink">{title}</h3>
-                  <p className="text-sm text-ink/65 leading-snug mt-0.5">{body}</p>
-                </div>
-              </motion.div>
-            ))}
-          </div>
-        </motion.div>
-      </section>
+      {/* ── How ordering works ────────────────────────────── */}
+      <HowItWorks />
 
       {/* ── Menu: product grid ─────────────────────────────── */}
       <MenuGrid menu={menu} cart={cart} />
