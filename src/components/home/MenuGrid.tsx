@@ -177,7 +177,7 @@ export function MenuGrid({ menu, cart }: { menu: MenuPreview[]; cart?: MenuCartC
 
   return (
     <MotionConfig reducedMotion="user">
-      <section id="menu" className="scroll-mt-16 bg-cream text-ink">
+      <section id="menu" className="snap-start-lg scroll-mt-16 bg-cream text-ink">
         {/* Scrolling strip */}
         <div className="bg-ink text-cream/80 overflow-hidden py-2.5" aria-hidden>
           <div className="marquee-track flex w-max gap-12 font-mono-num text-[11px] uppercase tracking-[0.2em]">

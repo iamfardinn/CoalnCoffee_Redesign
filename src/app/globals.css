@@ -329,6 +329,49 @@ body {
   will-change: transform;
 }
 
+/* Laptops and desktops: each home section fills one screen under the sticky header,
+   and the page is pulled gently onto a section when a scroll ends near its top
+   ("proximity", so long sections like the menu still scroll freely). Phones keep
+   free scrolling: their sections are taller than a phone screen. */
+@media (min-width: 1024px) {
+  /* The page's scroll padding already clears the header, so no extra margin here */
+  .fit-screen,
+  .snap-start-lg {
+    scroll-margin-top: 0;
+  }
+  .fit-screen {
+    min-height: calc(100svh - 4rem);
+    display: flex;
+    align-items: center;
+    scroll-snap-align: start;
+  }
+  .snap-start-lg {
+    scroll-snap-align: start;
+  }
+}
+@media (min-width: 1024px) and (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-snap-type: y proximity;
+    scroll-padding-top: 4rem;
+  }
+}
+
+/* A section's content rises and settles as the section scrolls in, tied to the scroll
+   itself (no timers), and is fully in place before the section snaps. */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .section-pull {
+      animation: section-pull linear both;
+      animation-timeline: view();
+      animation-range: entry 0% cover 35%;
+    }
+  }
+}
+@keyframes section-pull {
+  from { opacity: 0.2; transform: translateY(90px) scale(0.96); }
+  to { opacity: 1; transform: none; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .marquee-track, .scroll-band { animation: none; }
   .race-car { transition: none; }

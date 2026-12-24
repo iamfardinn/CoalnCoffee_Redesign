@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { Wordmark } from "@/components/brand/Brand";
 import { SplitReveal } from "@/components/ui/text-effects";
+import { Magnetic } from "@/components/ui/Magnetic";
 import { ArcadeShowcase } from "./ArcadeShowcase";
 import { MenuGrid } from "./MenuGrid";
 import { ScrollBand } from "./ScrollBand";
@@ -182,14 +183,16 @@ function PillLink({
     outline: "border-2 border-mustard-400 text-mustard-400 hover:bg-mustard-400 hover:text-ink",
   } as const;
   return (
-    <motion.span whileHover={{ y: -2 }} whileTap={{ scale: 0.96 }} className="inline-block">
-      <a
-        href={href}
-        className={`inline-flex items-center gap-2 px-6 py-3 rounded-full text-sm font-bold uppercase tracking-wider transition-colors ${tones[tone]}`}
-      >
-        {children}
-      </a>
-    </motion.span>
+    <Magnetic>
+      <motion.span whileTap={{ scale: 0.96 }} className="inline-block">
+        <a
+          href={href}
+          className={`inline-flex items-center gap-2 px-6 py-3 rounded-full text-sm font-bold uppercase tracking-wider transition-colors ${tones[tone]}`}
+        >
+          {children}
+        </a>
+      </motion.span>
+    </Magnetic>
   );
 }
 
@@ -212,7 +215,7 @@ const Hero = memo(function Hero({
           md and up: a split layout. Headline on the left, the reel on the right as a tall
           card shown whole, so a portrait clip is never stretched across a wide screen.
           Each copy is gated to its screen size, so only one ever downloads and plays. */}
-      <section className="relative overflow-hidden bg-ink min-h-[85svh] md:min-h-[86vh] flex items-center">
+      <section className="fit-screen relative overflow-hidden bg-ink min-h-[85svh] md:min-h-[86vh] flex items-center">
         {/* Warm light behind the reel (also shows while it loads) */}
         <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_30%_100%,rgba(214,47,36,0.22),transparent_55%),radial-gradient(ellipse_at_75%_45%,rgba(227,120,30,0.32),transparent_50%)]" />
 
@@ -245,7 +248,7 @@ const Hero = memo(function Hero({
         {/* Plain see-through grain: a blend mode here would re-blend the hero every video frame */}
         <div aria-hidden className="absolute inset-0 film-grain mix-blend-normal! opacity-[0.05] pointer-events-none" />
 
-        <div className="relative z-10 max-w-6xl w-full mx-auto px-5 sm:px-8 py-20 md:py-16 grid grid-cols-1 md:grid-cols-[1.15fr_0.85fr] gap-12 lg:gap-16 items-center">
+        <div className="relative z-10 max-w-6xl w-full mx-auto px-5 sm:px-8 py-20 md:py-16 lg:py-8 grid grid-cols-1 md:grid-cols-[1.15fr_0.85fr] gap-12 lg:gap-16 items-center">
           <motion.div variants={stagger} initial="hidden" animate="show" className="space-y-6">
             <motion.p
               variants={rise}
@@ -259,7 +262,7 @@ const Hero = memo(function Hero({
               as="h1"
               trigger="mount"
               delay={0.15}
-              className="font-display text-cream text-[3.6rem] sm:text-7xl md:text-[4.5rem] lg:text-[5.75rem] xl:text-[6.5rem] leading-[0.92] drop-shadow-[0_4px_24px_rgba(0,0,0,0.6)]"
+              className="font-display text-cream text-[3.6rem] sm:text-7xl md:text-[4.5rem] lg:text-[min(5.75rem,11vh)] xl:text-[min(6.5rem,12vh)] leading-[0.92] drop-shadow-[0_4px_24px_rgba(0,0,0,0.6)]"
               lines={[
                 ["Fresh hot ", { text: "&", className: "text-mustard-400" }],
                 ["made to ", { text: "love.", scribble: "text-tomato" }],
@@ -293,7 +296,7 @@ const Hero = memo(function Hero({
           </motion.div>
 
           {/* md and up: the reel as a tall card, shown whole */}
-          <div aria-hidden className="relative hidden md:block justify-self-center w-full max-w-[290px] lg:max-w-[340px] my-8">
+          <div aria-hidden className="relative hidden md:block justify-self-center w-full max-w-[290px] lg:max-w-[min(340px,calc((100svh_-_9rem)*0.5625))] my-8 lg:my-0">
             <div className="absolute -inset-16 rounded-full bg-[radial-gradient(ellipse_at_center,rgba(214,47,36,0.32),transparent_70%)]" />
 
             <motion.div
@@ -328,9 +331,9 @@ const KitchenClip = memo(function KitchenClip() {
       {/* ── Kitchen clip ──────────────────────────────────── */}
       {/* Phones: heading, then the portrait clip as a tall card, then the button.
           md and up: clip on the left (mirroring the hero card), words on the right. */}
-      <section className="relative overflow-hidden bg-ink text-cream">
+      <section className="fit-screen relative overflow-hidden bg-ink text-cream">
         <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_30%_60%,rgba(214,47,36,0.35),transparent_60%)]" />
-        <div className="relative max-w-6xl mx-auto px-5 sm:px-8 py-16 md:py-20 grid grid-cols-1 md:grid-cols-[0.85fr_1.15fr] gap-10 md:gap-14 items-center">
+        <div className="relative max-w-6xl mx-auto px-5 sm:px-8 w-full py-16 md:py-20 lg:py-8 grid grid-cols-1 md:grid-cols-[0.85fr_1.15fr] gap-10 md:gap-14 items-center">
           <motion.div
             variants={stagger}
             initial="hidden"
@@ -364,7 +367,7 @@ const KitchenClip = memo(function KitchenClip() {
             whileInView={{ opacity: 1, y: 0, rotate: -2 }}
             viewport={{ once: true, amount: 0.2 }}
             transition={{ duration: 0.8, ease: "easeOut" }}
-            className="relative mx-auto w-[78%] max-w-[320px] md:max-w-[340px] md:order-1 md:justify-self-start"
+            className="relative mx-auto w-[78%] max-w-[320px] md:max-w-[340px] lg:max-w-[min(340px,calc((100svh_-_9rem)*0.5625))] md:order-1 md:justify-self-start"
           >
             <div className="relative aspect-[9/16] rounded-[32px] overflow-hidden border-4 border-ink-soft bg-ink-soft shadow-[0_40px_80px_-30px_rgba(214,47,36,0.6)]">
               <LoopVideo src="/hero/kitchen.mp4" lazy />

@@ -2,6 +2,7 @@
 
 import { memo, useEffect, useRef, useState } from "react";
 import { ArrowRight } from "lucide-react";
+import { Magnetic } from "@/components/ui/Magnetic";
 
 /**
  * "What makes us different": the table arcade. The left column says what it is in
@@ -142,27 +143,27 @@ export const ArcadeShowcase = memo(function ArcadeShowcase() {
   const [raceRef, started] = useSeenOnce<HTMLDivElement>();
 
   return (
-    <section id="arcade" className="relative overflow-hidden bg-ink text-cream scroll-mt-16">
+    <section id="arcade" className="fit-screen relative overflow-hidden bg-ink text-cream scroll-mt-16">
       {/* One warm glow behind the duel card */}
       <div
         aria-hidden
         className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_55%_45%_at_78%_40%,rgba(214,47,36,0.24),transparent_70%)]"
       />
 
-      <div className="relative max-w-6xl mx-auto px-5 sm:px-8 py-20 md:py-28 grid grid-cols-1 lg:grid-cols-[0.9fr_1.1fr] gap-14 lg:gap-16 items-center">
+      <div className="section-pull relative w-full max-w-6xl mx-auto px-5 sm:px-8 py-20 md:py-28 lg:py-8 grid grid-cols-1 lg:grid-cols-[0.9fr_1.1fr] gap-14 lg:gap-16 items-center">
         {/* ── What it is ── */}
         <div>
-          <h2 className="font-display text-[3.4rem] sm:text-7xl lg:text-[5.5rem] leading-[0.9] text-cream">
+          <h2 className="font-display text-[3.4rem] sm:text-7xl lg:text-[min(5.5rem,10.5vh)] leading-[0.9] text-cream">
             Every table
             <br />
             is a team
           </h2>
-          <p className="mt-6 max-w-md text-[15px] leading-relaxed text-cream/75">
+          <p className="mt-6 lg:mt-5 max-w-md text-[15px] leading-relaxed text-cream/75">
             Once you&apos;ve ordered, your phone turns into an arcade. Challenge another table to a 90-second
             Rickshaw Rush while the kitchen cooks. Live duels play on the café TV, so the whole room can watch.
           </p>
 
-          <ul className="mt-9 max-w-md divide-y divide-cream/10 border-y border-cream/10">
+          <ul className="mt-9 lg:mt-6 max-w-md divide-y divide-cream/10 border-y border-cream/10">
             {LINEUP.map((g) => (
               <li key={g.name} className="grid grid-cols-[8.5rem_1fr] sm:grid-cols-[10rem_1fr] items-baseline gap-4 py-3.5">
                 <span className={`font-pixel text-sm sm:text-base ${g.lead ? "text-mustard-400" : "text-cream"}`}>
@@ -173,12 +174,14 @@ export const ArcadeShowcase = memo(function ArcadeShowcase() {
             ))}
           </ul>
 
-          <a
-            href="#menu"
-            className="mt-9 inline-flex items-center gap-2 rounded-full bg-tomato px-6 py-3 text-sm font-bold text-cream transition-colors hover:bg-tomato-dark focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-mustard-400"
-          >
-            Order, then play <ArrowRight className="h-4 w-4" aria-hidden />
-          </a>
+          <Magnetic className="mt-9 lg:mt-7">
+            <a
+              href="#menu"
+              className="inline-flex items-center gap-2 rounded-full bg-tomato px-6 py-3 text-sm font-bold text-cream transition-colors hover:bg-tomato-dark focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-mustard-400"
+            >
+              Order, then play <ArrowRight className="h-4 w-4" aria-hidden />
+            </a>
+          </Magnetic>
         </div>
 
         {/* ── The duel card ── */}
