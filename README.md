@@ -201,8 +201,8 @@ stateDiagram-v2
 ## Getting started
 
 ### Prerequisites
-- Node.js 20.19 or newer
-- npm
+- Node.js 20.19 or newer (22 LTS recommended)
+- npm and Git
 - Optional: Docker, if you want to run PostgreSQL and Redis locally
 
 ### 1. Install
@@ -213,24 +213,22 @@ cd CoalnCoffee_Redesign
 npm install
 ```
 
-### 2. Configure
+### 2. Set up
 
 ```bash
-cp .env.example .env
+npm run setup
 ```
 
-For local development everything in `.env.example` can stay as it is. Set `SESSION_SECRET` before you put the app anywhere public.
+This one command works on Windows, Mac and Linux:
+- **Settings:** creates `.env` from `.env.example` and fills in a random `SESSION_SECRET`. `npm start` refuses to run without one.
+- **Database:** creates the local SQLite database.
+- **Seed data:** adds the café, five tables (with random QR links, printed at the end), twelve menu items priced in taka and a sample arcade leaderboard.
 
-### 3. Create and seed the database
+It is safe to run again: it never replaces a secret you already have, and existing data is left alone. To do the same by hand, copy `.env.example` to `.env`, set `SESSION_SECRET`, then run `npx prisma db push` and `npm run db:seed`.
 
-```bash
-npx prisma db push
-npm run db:seed
-```
+### 3. Local test accounts
 
-This creates the café, five tables (with random QR links, printed at the end), twelve menu items priced in taka and a sample arcade leaderboard.
-
-On a local SQLite database it also creates one test account per role, all with the password `coffee1234`:
+On a local SQLite database, setup also creates one test account per role, all with the password `coffee1234`:
 
 | Role | Username | Signs in at |
 |---|---|---|
@@ -253,8 +251,11 @@ It asks for a password (at least 8 characters).
 ### 5. Run
 
 ```bash
-npm run dev
+npm run build
+npm start
 ```
+
+This serves the production build, which is what guests get and is noticeably smoother. While you are changing code, use `npm run dev` instead: it reloads on every save but runs much slower.
 
 | Page | URL |
 |---|---|
@@ -395,6 +396,7 @@ prisma/
   postgres/migrations/     PostgreSQL migrations, applied on deploy
   seed.ts                  Demo café, tables, menu and leaderboard
 scripts/
+  setup-local.mjs          One-step local setup (npm run setup)
   create-manager.ts        Create or reset a manager account from the server
   gen-postgres-schema.mjs  Makes the PostgreSQL schema
   vercel-build.mjs         The Vercel build (npm run vercel-build)
@@ -423,6 +425,7 @@ tests/                     Vitest tests
 
 | Command | What it does |
 |---|---|
+| `npm run setup` | Local setup: `.env` with a session secret, SQLite database, seed data and test accounts |
 | `npm run dev` | Start the dev server on port 3000 |
 | `npm run build` | Production build |
 | `npm run vercel-build` | Production build for Vercel: checks settings, migrates and sets up a new database, builds |
