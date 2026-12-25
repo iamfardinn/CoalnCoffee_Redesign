@@ -33,12 +33,15 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
           estimatedReadyAt: order.estimatedReadyAt.toISOString(),
           rushMode: order.restaurant.rushMode,
           updatedAt: order.updatedAt.toISOString(),
+          paidAt: order.paidAt?.toISOString() ?? null,
         },
       },
     ],
     forward: (evt) => {
       if (evt.type === "order:updated" && evt.orderId === id) return { event: evt.type, data: evt };
       if (evt.type === "kitchen:rush" && evt.restaurantId === order.restaurantId) return { event: evt.type, data: evt };
+      // The waiter closed the bill: this phone's visit is over
+      if (evt.type === "session:revoked" && evt.sessionId === sessionId) return { event: "visit:ended", data: { billClosed: true } };
       return null;
     },
   });

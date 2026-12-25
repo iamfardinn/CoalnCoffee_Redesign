@@ -13,6 +13,7 @@ import {
 import { POST as placeOrder } from "@/app/api/orders/route";
 import { PATCH as setStatus } from "@/app/api/staff/orders/[id]/status/route";
 import { POST as closeBill } from "@/app/api/staff/tables/[id]/close/route";
+import { GET as getOrder } from "@/app/api/orders/[id]/route";
 import { OTP_TRIES_PER_PHONE } from "@/lib/tableFlow";
 
 let cafe: Awaited<ReturnType<typeof seedCafe>>;
@@ -193,5 +194,27 @@ describe("staff", () => {
     const table = await prisma.table.findUniqueOrThrow({ where: { id: cafe.table.id } });
     expect(table.otpCode).not.toBe("1234");
     expect(await prisma.tableSession.count({ where: { status: "ACTIVE" } })).toBe(0);
+  });
+
+  it("after the bill closes, the guest's order page can still load the order and sees it paid", async () => {
+    const guest = await newGuest(cafe.table.id, { verified: true });
+    const id = (await order(guest, { items: [{ menuItemId: cafe.tea.id, quantity: 1 }] })).body.order.id as string;
+    const waiter = await newStaff(cafe.restaurant.id, "WAITER");
+    const kitchen = await newStaff(cafe.restaurant.id, "KITCHEN");
+    for (const [who, step] of [[waiter, "CONFIRMED"], [kitchen, "PREPARING"], [kitchen, "READY"], [waiter, "SERVED"]] as const) {
+      expect(await move(who, id, step)).toBe(200);
+    }
+
+    asGuest(guest);
+    const before = await (await getOrder(new Request("http://localhost/") as never, idParams(id))).json();
+    expect(before.order.paidAt).toBeNull();
+
+    asStaff(waiter);
+    expect((await closeBill(jsonRequest("", { method: "CASH" }) as never, idParams(cafe.table.id))).status).toBe(200);
+
+    asGuest(guest);
+    const res = await getOrder(new Request("http://localhost/") as never, idParams(id));
+    expect(res.status).toBe(200);
+    expect((await res.json()).order.paidAt).toEqual(expect.any(String));
   });
 });

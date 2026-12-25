@@ -28,6 +28,8 @@ export interface OrderDto {
   createdAt: string;
   updatedAt: string;
   confirmedAt: string | null;
+  /** When the waiter closed the bill this order was on; null while it's open */
+  paidAt: string | null;
   itemCount: number;
   items: OrderItemDto[];
 }
@@ -59,6 +61,7 @@ export function toOrderDto(order: Order & { items: OrderItem[]; table: Pick<Tabl
     createdAt: order.createdAt.toISOString(),
     updatedAt: order.updatedAt.toISOString(),
     confirmedAt: order.confirmedAt?.toISOString() ?? null,
+    paidAt: order.paidAt?.toISOString() ?? null,
     itemCount: order.items.reduce((s, i) => s + i.quantity, 0),
     items: order.items.map(toOrderItemDto),
   };
