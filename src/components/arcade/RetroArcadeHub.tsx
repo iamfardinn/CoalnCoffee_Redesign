@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { memo, useCallback, useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Gamepad2, PauseCircle, Trophy, Volume2, VolumeX, X } from "lucide-react";
 import { SnakeGame } from "./SnakeGame";
@@ -35,7 +35,13 @@ const GAMES: Array<{ id: GameId; label: string; tag: string; emoji: string; feat
   { id: "breaker", label: "Breaker", tag: "Classic", emoji: "🧱" },
 ];
 
-export function RetroArcadeHub({ tableNumber, defaultAlias, pausedByFoodReady, big }: RetroArcadeHubProps) {
+/** Memoised: the order page ticks every second, and the games don't need to hear about it. */
+export const RetroArcadeHub = memo(function RetroArcadeHub({
+  tableNumber,
+  defaultAlias,
+  pausedByFoodReady,
+  big,
+}: RetroArcadeHubProps) {
   const [activeGame, setActiveGame] = useState<GameId>("rickshaw");
   const [liveScore, setLiveScore] = useState(0);
   const [best, setBest] = useState<Partial<Record<GameId, number>>>({});
@@ -285,4 +291,4 @@ export function RetroArcadeHub({ tableNumber, defaultAlias, pausedByFoodReady, b
       </div>
     </motion.section>
   );
-}
+});

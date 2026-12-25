@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DuelDto } from "@/lib/duelRules";
 
 export interface DuelTable {
@@ -173,7 +173,12 @@ export function useDuel(enabled: boolean) {
     []
   );
 
-  return { lobby, error, busy, clockOffset, refresh, challenge, respond, cancel, reportScore, clearError: () => setError(null) };
+  const clearError = useCallback(() => setError(null), []);
+  // One stable object per state change, so screens that get it can skip re-renders
+  return useMemo(
+    () => ({ lobby, error, busy, clockOffset, refresh, challenge, respond, cancel, reportScore, clearError }),
+    [lobby, error, busy, clockOffset, refresh, challenge, respond, cancel, reportScore, clearError]
+  );
 }
 
 export type DuelHandle = ReturnType<typeof useDuel>;

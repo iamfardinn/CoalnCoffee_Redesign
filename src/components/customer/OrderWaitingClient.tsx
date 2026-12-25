@@ -45,8 +45,16 @@ export function OrderWaitingClient({
   orderId: string;
 }) {
   const { soundEnabled, guestAlias } = useCartStore();
-  const duel = useDuel(true);
+  // Set once the visit is over: the waiter closed the bill, or the server ended the visit
+  const [visitEnded, setVisitEnded] = useState<{ billClosed: boolean; message?: string } | null>(null);
+  const duel = useDuel(!visitEnded);
   const [arcadeOpen, setArcadeOpen] = useState(false);
+
+  // The visit is over: put the arcade away so the guest sees the thank-you
+  const endVisit = (ended: { billClosed: boolean; message?: string }) => {
+    setArcadeOpen(false);
+    setVisitEnded((prev) => (prev?.billClosed ? prev : ended));
+  };
 
   // The arcade opens by itself once per order, right after ordering
   useEffect(() => {
@@ -79,6 +87,7 @@ export function OrderWaitingClient({
         .then((data) => {
           if (data?.order) {
             setOrder(data.order);
+            if (data.order.paidAt) endVisit({ billClosed: true });
             if (
               prevStatusRef.current &&
               prevStatusRef.current !== data.order.status &&
@@ -107,11 +116,11 @@ export function OrderWaitingClient({
     return () => clearInterval(id);
   }, []);
 
-  // Table-lock heartbeat: playing games or tapping around counts as activity
-  const [tableReleased, setTableReleased] = useState<string | null>(null);
+  // Table-lock heartbeat: playing games or tapping around counts as activity.
+  // It also notices a visit the server ended (the live stream normally says first).
   useTableHeartbeat({
-    enabled: !tableReleased,
-    onEnded: (message) => setTableReleased(message),
+    enabled: !visitEnded,
+    onEnded: (message) => endVisit({ billClosed: false, message }),
   });
 
   // SSE stream for real-time order updates
@@ -154,7 +163,11 @@ export function OrderWaitingClient({
       setSseConnected(true);
       const data = JSON.parse((e as MessageEvent).data);
       handleStatusChange(data.status, data.estimatedReadyAt, data.estimatedMinutes);
+      if (data.paidAt) endVisit({ billClosed: true });
     });
+
+    // The waiter closed the bill
+    es.addEventListener("visit:ended", () => endVisit({ billClosed: true }));
 
     es.addEventListener("order:updated", (e) => {
       const data = JSON.parse((e as MessageEvent).data);
@@ -226,7 +239,9 @@ export function OrderWaitingClient({
   const isCancelled = order.status === "CANCELLED";
   const cooking = !isFoodReady && !isPending && !isCancelled;
 
-  const stage = isCancelled
+  const stage = visitEnded?.billClosed
+    ? { eyebrow: "Bill paid", title: "Thank you!", tile: "bg-emerald-400 text-cream", Icon: CheckCircle2 }
+    : isCancelled
     ? { eyebrow: "Order cancelled", title: "Cancelled", tile: "bg-rose-400 text-cream", Icon: UtensilsCrossed }
     : order.status === "SERVED"
     ? { eyebrow: "At your table", title: "Enjoy!", tile: "bg-emerald-400 text-cream", Icon: BellRing }
@@ -243,9 +258,33 @@ export function OrderWaitingClient({
       {topBar}
 
       <main className="max-w-2xl mx-auto px-4 pt-5 pb-12 space-y-4">
-        {tableReleased && (
-          <p className="rounded-2xl bg-mustard-400/25 border border-mustard-400 px-4 py-3 text-sm text-ink">{tableReleased}</p>
-        )}
+        {/* The visit is over: say so plainly, and how to order again */}
+        <AnimatePresence>
+          {visitEnded && (
+            <motion.section
+              key="visit-ended"
+              initial={{ opacity: 0, y: -12 }}
+              animate={{ opacity: 1, y: 0 }}
+              role="status"
+              className="rounded-[24px] bg-mustard-400 text-ink p-5 space-y-3"
+            >
+              <h2 className="font-display text-3xl leading-none">
+                {visitEnded.billClosed ? "Thanks for visiting!" : "This visit has ended"}
+              </h2>
+              <p className="text-sm leading-relaxed">
+                {visitEnded.billClosed
+                  ? `Your bill for Table ${order.tableNumber} is paid. Want something else? Scan the QR on your table again to start a new order.`
+                  : visitEnded.message || "Scan the QR on your table again to start a new order."}
+              </p>
+              <Link
+                href={`/t/${qrSlug}`}
+                className="inline-flex px-5 py-2.5 rounded-full bg-ink text-cream text-xs font-bold uppercase tracking-wider hover:bg-tomato transition-colors"
+              >
+                Order again
+              </Link>
+            </motion.section>
+          )}
+        </AnimatePresence>
 
         {/* Status */}
         <motion.section
@@ -311,7 +350,7 @@ export function OrderWaitingClient({
 
         {/* Food ready */}
         <AnimatePresence>
-          {isFoodReady && !readyBannerDismissed && (
+          {isFoodReady && !readyBannerDismissed && !visitEnded && (
             <motion.div
               initial={{ opacity: 0, scale: 0.94, y: -8 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -394,54 +433,58 @@ export function OrderWaitingClient({
           </AnimatePresence>
         </section>
 
-        {/* Arcade: a challenge from another table shows here too */}
-        {invitedBy && !arcadeOpen && (
-          <motion.button
+        {/* Arcade: a challenge from another table shows here too. Gone once the visit is over. */}
+        {!visitEnded && (
+          <>
+          {invitedBy && !arcadeOpen && (
+            <motion.button
+              type="button"
+              onClick={() => setArcadeOpen(true)}
+              initial={{ scale: 0.95, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              className="w-full rounded-[24px] bg-tomato text-cream p-4 flex items-center gap-3 text-left shadow-[0_20px_40px_-20px_rgba(214,47,36,0.9)]"
+            >
+              <Swords className="w-8 h-8 shrink-0" />
+              <span>
+                <span className="block font-display text-2xl leading-none">Table {invitedBy} challenges you!</span>
+                <span className="block text-xs text-cream/85 mt-1">Tap to open the arcade and accept.</span>
+              </span>
+            </motion.button>
+          )}
+
+          <button
             type="button"
             onClick={() => setArcadeOpen(true)}
-            initial={{ scale: 0.95, opacity: 0 }}
-            animate={{ scale: 1, opacity: 1 }}
-            className="w-full rounded-[24px] bg-tomato text-cream p-4 flex items-center gap-3 text-left shadow-[0_20px_40px_-20px_rgba(214,47,36,0.9)]"
+            className="group w-full relative overflow-hidden rounded-[28px] bg-ink text-cream p-6 text-left shadow-[0_30px_60px_-30px_rgba(29,19,15,0.9)]"
           >
-            <Swords className="w-8 h-8 shrink-0" />
-            <span>
-              <span className="block font-display text-2xl leading-none">Table {invitedBy} challenges you!</span>
-              <span className="block text-xs text-cream/85 mt-1">Tap to open the arcade and accept.</span>
-            </span>
-          </motion.button>
-        )}
-
-        <button
-          type="button"
-          onClick={() => setArcadeOpen(true)}
-          className="group w-full relative overflow-hidden rounded-[28px] bg-ink text-cream p-6 text-left shadow-[0_30px_60px_-30px_rgba(29,19,15,0.9)]"
-        >
-          <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_90%_10%,rgba(250,204,21,0.28),transparent_55%)]" />
-          <div className="relative flex items-center justify-between gap-4">
-            <div>
-              <div className="flex items-center gap-2 font-mono-num text-[10px] uppercase tracking-[0.22em] text-mustard-400">
-                <Gamepad2 className="w-3.5 h-3.5" /> Play while it cooks
+            <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_90%_10%,rgba(250,204,21,0.28),transparent_55%)]" />
+            <div className="relative flex items-center justify-between gap-4">
+              <div>
+                <div className="flex items-center gap-2 font-mono-num text-[10px] uppercase tracking-[0.22em] text-mustard-400">
+                  <Gamepad2 className="w-3.5 h-3.5" /> Play while it cooks
+                </div>
+                <h2 className="font-display text-5xl leading-none mt-1">The arcade</h2>
+                <p className="text-sm text-cream/70 mt-2 max-w-sm">
+                  Race other tables in Rickshaw Rush, or play solo. Your order stays on top of the screen.
+                </p>
               </div>
-              <h2 className="font-display text-5xl leading-none mt-1">The arcade</h2>
-              <p className="text-sm text-cream/70 mt-2 max-w-sm">
-                Race other tables in Rickshaw Rush, or play solo. Your order stays on top of the screen.
-              </p>
+              <span className="shrink-0 w-14 h-14 rounded-2xl bg-mustard-400 text-ink flex items-center justify-center group-hover:scale-105 transition-transform">
+                <Swords className="w-7 h-7" />
+              </span>
             </div>
-            <span className="shrink-0 w-14 h-14 rounded-2xl bg-mustard-400 text-ink flex items-center justify-center group-hover:scale-105 transition-transform">
-              <Swords className="w-7 h-7" />
-            </span>
-          </div>
-        </button>
+          </button>
+          </>
+        )}
       </main>
 
       <ArcadeScreen
-        open={arcadeOpen}
+        open={arcadeOpen && !visitEnded}
         onClose={() => setArcadeOpen(false)}
         orderNumber={order.orderNumber}
         tableNumber={order.tableNumber}
         status={order.status}
         remainingSec={cooking ? remainingSec : null}
-        foodReady={isFoodReady && !readyBannerDismissed}
+        foodReady={isFoodReady && !readyBannerDismissed && !visitEnded}
         onFoodSeen={() => setReadyBannerDismissed(true)}
         duel={duel}
         alias={(guestAlias || order.guestAlias || `T${order.tableNumber}`).slice(0, 12)}

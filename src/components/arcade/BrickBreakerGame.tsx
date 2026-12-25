@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Play, RotateCcw } from "lucide-react";
+import { useEventCallback } from "./useEventCallback";
 import { sfx } from "@/lib/sound";
 
 interface BrickBreakerProps {
@@ -55,10 +56,12 @@ function createBricks(): Brick[] {
 export function BrickBreakerGame({
   paused,
   soundEnabled,
-  onScoreChange,
-  onGameOver,
+  onScoreChange: onScoreChangeProp,
+  onGameOver: onGameOverProp,
 }: BrickBreakerProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const onScoreChange = useEventCallback(onScoreChangeProp);
+  const onGameOver = useEventCallback(onGameOverProp);
   const [status, setStatus] = useState<"IDLE" | "PLAYING" | "GAMEOVER">("IDLE");
   const [score, setScore] = useState(0);
   const [lives, setLives] = useState(3);

@@ -71,7 +71,8 @@ export function TableExperienceClient({ qrSlug }: { qrSlug: string }) {
 
   const [cartOpen, setCartOpen] = useState(false);
   const [ordersOpen, setOrdersOpen] = useState(false);
-  const [estimate, setEstimate] = useState<CartEstimate | null>(null);
+  // The server's price + ETA, and which basket it was worked out for
+  const [estimated, setEstimated] = useState<{ key: string; value: CartEstimate } | null>(null);
   const [otp, setOtp] = useState("");
   const [otpError, setOtpError] = useState<string | null>(null);
   const [orderError, setOrderError] = useState<string | null>(null);
@@ -217,22 +218,27 @@ export function TableExperienceClient({ qrSlug }: { qrSlug: string }) {
     onEnded: endVisit,
   });
 
-  // Server price + ETA for the basket
+  // Server price + ETA for the basket. Waits until the guest stops tapping +,
+  // so five quick taps make one request instead of five.
   useEffect(() => {
     if (cart.length === 0) return;
     let cancelled = false;
-    fetch("/api/orders/estimate", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ items: cart.map((i) => ({ menuItemId: i.menuItemId, quantity: i.quantity })) }),
-    })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (!cancelled && d) setEstimate(d);
+    const key = basketKey(cart);
+    const timer = setTimeout(() => {
+      fetch("/api/orders/estimate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ items: cart.map((i) => ({ menuItemId: i.menuItemId, quantity: i.quantity })) }),
       })
-      .catch(() => {});
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (!cancelled && d) setEstimated({ key, value: d });
+        })
+        .catch(() => {});
+    }, 350);
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
   }, [cart]);
 
@@ -245,6 +251,8 @@ export function TableExperienceClient({ qrSlug }: { qrSlug: string }) {
   );
   const itemCount = cart.reduce((s, i) => s + i.quantity, 0);
   const subtotal = cart.reduce((s, i) => s + i.pricePoisha * i.quantity, 0);
+  // While a new price check is pending, show the basket's own sum rather than an old total
+  const estimate = estimated && estimated.key === basketKey(cart) ? estimated.value : null;
   const total = cart.length > 0 && estimate ? estimate.totalPoisha : subtotal;
   const activeOrders = orders.filter((o) => isOpenStatus(o.status));
   const latestActive = activeOrders[0];
@@ -452,6 +460,10 @@ export function TableExperienceClient({ qrSlug }: { qrSlug: string }) {
       <MyOrdersSheet open={ordersOpen} onClose={() => setOrdersOpen(false)} orders={orders} qrSlug={qrSlug} />
     </>
   );
+}
+
+function basketKey(items: Array<{ menuItemId: string; quantity: number }>) {
+  return items.map((i) => `${i.menuItemId}x${i.quantity}`).join(",");
 }
 
 function Shell({ children }: { children: React.ReactNode }) {

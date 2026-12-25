@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { memo, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import { AnimatePresence, MotionConfig, motion, type Variants } from "framer-motion";
 import { Minus, Plus } from "lucide-react";
@@ -47,11 +47,28 @@ function stockLine(item: MenuPreview) {
   return item.prepType === "PRE_COOKED" ? "Ready in minutes" : `~${item.basePrepMinutes} min · made fresh`;
 }
 
-function ProductCard({ item, col, cart }: { item: MenuPreview; col: number; cart?: MenuCartControls }) {
+/**
+ * Memoised, and given its own quantity rather than the whole basket: tapping + on one
+ * dish then re-draws that one card instead of every card on the menu.
+ */
+const ProductCard = memo(function ProductCard({
+  item,
+  col,
+  qty,
+  onAdd,
+  onDecrement,
+}: {
+  item: MenuPreview;
+  col: number;
+  qty: number;
+  /** Missing when the menu is view-only */
+  onAdd?: MenuCartControls["onAdd"];
+  onDecrement?: MenuCartControls["onDecrement"];
+}) {
   const artRef = useRef<HTMLDivElement>(null);
   const soldOut = item.isAvailable === false;
-  const qty = cart?.qtyOf(item.id) ?? 0;
   const atLimit = typeof item.stockQuantity === "number" && qty >= item.stockQuantity;
+  const cart = onAdd && onDecrement ? { onAdd, onDecrement } : undefined;
 
   const add = () => {
     if (!cart || soldOut || atLimit) return;
@@ -150,7 +167,7 @@ function ProductCard({ item, col, cart }: { item: MenuPreview; col: number; cart
       </div>
     </motion.article>
   );
-}
+});
 
 export function MenuGrid({ menu, cart }: { menu: MenuPreview[]; cart?: MenuCartControls }) {
   const categories = useMemo(() => [ALL, ...Array.from(new Set(menu.map((m) => m.category)))], [menu]);
@@ -160,7 +177,7 @@ export function MenuGrid({ menu, cart }: { menu: MenuPreview[]; cart?: MenuCartC
 
   return (
     <MotionConfig reducedMotion="user">
-      <section id="menu" className="scroll-mt-16 bg-cream text-ink">
+      <section id="menu" className="snap-start-lg scroll-mt-16 bg-cream text-ink">
         {/* Scrolling strip */}
         <div className="bg-ink text-cream/80 overflow-hidden py-2.5" aria-hidden>
           <div className="marquee-track flex w-max gap-12 font-mono-num text-[11px] uppercase tracking-[0.2em]">
@@ -226,7 +243,14 @@ export function MenuGrid({ menu, cart }: { menu: MenuPreview[]; cart?: MenuCartC
             <motion.div layout className="mt-10 md:mt-14 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-x-4 sm:gap-x-6 gap-y-10">
               <AnimatePresence mode="popLayout">
                 {items.map((item, i) => (
-                  <ProductCard key={item.id} item={item} col={i % 4} cart={cart} />
+                  <ProductCard
+                    key={item.id}
+                    item={item}
+                    col={i % 4}
+                    qty={cart?.qtyOf(item.id) ?? 0}
+                    onAdd={cart?.onAdd}
+                    onDecrement={cart?.onDecrement}
+                  />
                 ))}
               </AnimatePresence>
             </motion.div>
